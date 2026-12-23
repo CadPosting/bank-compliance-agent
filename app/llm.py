@@ -57,7 +57,7 @@ EMBED_BATCH_SIZE = 100
 #: upper bound because a token is never shorter than one byte (round-3
 #: review finding, docs/LOG.md). A single text over the limit raises
 #: ``ValueError`` before any provider call.
-EMBED_BATCH_TOKENS = 20_000
+EMBED_BATCH_TOKENS = 12_000  # under EMBED_TPM so one batch never fills a whole minute
 
 # The installed SDK's embedding task types: documents use
 # RETRIEVAL_DOCUMENT, queries RETRIEVAL_QUERY (embeddings.py:424, :490).
@@ -68,7 +68,7 @@ _TASK_QUERY = "RETRIEVAL_QUERY"
 # embeddings, checked 2026-12-22; docs/LOG.md). RPM and the daily caps are
 # settings; the TPM buckets are constants because the limits are per model.
 CHAT_TPM = 200_000
-EMBED_TPM = 24_000
+EMBED_TPM = 15_000  # half the 30K free TPM; see docs/LOG.md (Neon ingest 429)
 
 Role = Literal["smart", "fast", "judge"]
 
@@ -197,7 +197,7 @@ class InMemoryRateLimiter:
 class DailyCounter(Protocol):
     """One row per model per quota day (Pacific time); ``increment`` returns the new count."""
 
-    async def increment(self, model: str) -> int: ...
+    async def increment(self, model: str, n: int = 1) -> int: ...
 
 
 class MemoryDailyCounter:
@@ -210,9 +210,9 @@ class MemoryDailyCounter:
     def __init__(self) -> None:
         self._counts: dict[tuple[str, date], int] = {}
 
-    async def increment(self, model: str) -> int:
+    async def increment(self, model: str, n: int = 1) -> int:
         key = (model, _quota_day())
-        count = self._counts.get(key, 0) + 1
+        count = self._counts.get(key, 0) + n
         self._counts[key] = count
         return count
 
@@ -230,8 +230,9 @@ class PgDailyCounter:
     """
 
     _SQL = (
-        "INSERT INTO quota_daily (model, day, requests) VALUES (%s, %s, 1) "
-        "ON CONFLICT (model, day) DO UPDATE SET requests = quota_daily.requests + 1 "
+        "INSERT INTO quota_daily (model, day, requests) VALUES (%s, %s, %s) "
+        "ON CONFLICT (model, day) "
+        "DO UPDATE SET requests = quota_daily.requests + EXCLUDED.requests "
         "RETURNING requests"
     )
 
@@ -262,12 +263,12 @@ class PgDailyCounter:
             # _ready False, so the next call tries again.
             self._ready = True
 
-    async def increment(self, model: str) -> int:
+    async def increment(self, model: str, n: int = 1) -> int:
         if self._pool.closed:
             await self._pool.open(wait=True, timeout=5.0)
         await self._ensure_table()
         async with self._pool.connection() as conn:
-            cursor = await conn.execute(self._SQL, (model, _quota_day()))
+            cursor = await conn.execute(self._SQL, (model, _quota_day(), n))
             row = await cursor.fetchone()
         if row is None:  # pragma: no cover - upsert always returns a row
             raise RuntimeError("quota_daily upsert returned no row")
@@ -435,9 +436,14 @@ class Llm:
             else self._settings.daily_cap
         )
 
-    async def _reserve(self, model_id: str) -> None:
-        """Pass the daily counter; raise QuotaExhausted at the cap."""
-        count = await self._counter.increment(model_id)
+    async def _reserve(self, model_id: str, units: int = 1) -> None:
+        """Pass the daily counter; raise QuotaExhausted at the cap.
+
+        ``units`` is how many provider requests the call counts as: Gemini
+        counts every text in an embedding batch as one request toward the
+        1,000/day embed limit (429 on the Neon ingest, 2026-12-23).
+        """
+        count = await self._counter.increment(model_id, units)
         if count > self._cap(model_id):
             raise QuotaExhausted(
                 f"{model_id}: daily cap {self._cap(model_id)} used up ({count} requests)"
@@ -544,6 +550,7 @@ class Llm:
                 lambda b=batch, e=estimate: self._embed_batch(model_id, b, task_type, e),
                 request_id=rid,
                 estimate=estimate,
+                units=len(batch),
             )
             vectors.extend(cast("list[list[float]]", result))
         return vectors
@@ -596,13 +603,19 @@ class Llm:
         return [list(embedding.values) for embedding in response.embeddings]
 
     async def _run(
-        self, model_id: str, call: Any, *, request_id: str | None = None, estimate: int = 1
+        self,
+        model_id: str,
+        call: Any,
+        *,
+        request_id: str | None = None,
+        estimate: int = 1,
+        units: int = 1,
     ) -> Any:
         """Limiters, cap, ``wait_for`` timeout and retries; raises ModelBusy."""
         attempt = 0
         while True:
             _CURRENT_ENTRY.set(await self._limiter(model_id).acquire(estimate))
-            await self._reserve(model_id)
+            await self._reserve(model_id, units)
             started = time.monotonic()
             try:
                 result = await asyncio.wait_for(call(), self._call_timeout)

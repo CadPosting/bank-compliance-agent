@@ -319,7 +319,10 @@ async def test_aembed_query_uses_the_query_task_type(full_env: None) -> None:
     assert fake_embed.models.last_config["task_type"] == "RETRIEVAL_QUERY"
 
 
-async def test_aembed_documents_splits_inputs_into_provider_batches(full_env: None) -> None:
+async def test_aembed_documents_splits_inputs_into_provider_batches(
+    full_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DAILY_CAP_EMBED", "1000")  # 250 texts count as 250 requests
     settings = get_settings()
     fake_embed = FakeEmbeddings()
     llm = Llm(settings, daily_counter=MemoryDailyCounter(), model_factory=lambda role: fake_embed)
@@ -333,39 +336,40 @@ async def test_aembed_documents_splits_inputs_into_provider_batches(full_env: No
 
 async def test_aembed_documents_splits_by_estimated_tokens(full_env: None) -> None:
     # Round-3 finding: the token estimate is the UTF-8 byte length (a token
-    # is never shorter than one byte). Each text is 10,000 bytes, so a
-    # batch holds at most two: 10,000 + 10,000 = 20,000 fits, a third
-    # would exceed the limit.
+    # is never shorter than one byte). Each text is 3,000 bytes and a batch
+    # holds at most EMBED_BATCH_TOKENS = 12,000, so 5 texts go out as 4 + 1
+    # (15,000 in total, inside one EMBED_TPM window, so the test never waits).
     settings = get_settings()
     fake_embed = FakeEmbeddings()
     llm = Llm(settings, daily_counter=MemoryDailyCounter(), model_factory=lambda role: fake_embed)
-    texts = ["x" * 10_000] * 5
+    texts = ["x" * 3_000] * 5
     vectors = await llm.aembed_documents(texts)
     assert len(vectors) == 5
-    assert fake_embed.models.call_sizes == [2, 2, 1]
+    assert fake_embed.models.call_sizes == [4, 1]
 
 
 async def test_aembed_documents_rejects_oversized_single_input(full_env: None) -> None:
-    # A single text over 20,000 bytes raises ValueError before any call.
+    # A single text over EMBED_BATCH_TOKENS (12,000 bytes) raises ValueError before any call.
     settings = get_settings()
     fake_embed = FakeEmbeddings()
     llm = Llm(settings, daily_counter=MemoryDailyCounter(), model_factory=lambda role: fake_embed)
     with pytest.raises(ValueError):
-        await llm.aembed_documents(["x" * 20_001])
+        await llm.aembed_documents(["x" * 12_001])
     assert fake_embed.models.calls == 0, "the oversized input reached the provider anyway"
 
 
 async def test_aembed_cap_applies_per_batch(
     full_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DAILY_CAP_EMBED", "2")
+    # The cap counts texts (Gemini counts each text as a request): room for
+    # exactly two full batches; the third is refused before the provider call.
+    monkeypatch.setenv("DAILY_CAP_EMBED", str(EMBED_BATCH_SIZE * 2))
     settings = get_settings()
     fake_embed = FakeEmbeddings()
     llm = Llm(settings, daily_counter=MemoryDailyCounter(), model_factory=lambda role: fake_embed)
     texts = [f"metin {i}" for i in range(EMBED_BATCH_SIZE * 2 + 10)]
     with pytest.raises(QuotaExhausted):
         await llm.aembed_documents(texts)
-    # two batches fit the cap; the third is refused before the provider call
     assert fake_embed.models.calls == 2
 
 
@@ -503,3 +507,13 @@ async def test_quota_day_rolls_over_at_pacific_midnight(
     counter = MemoryDailyCounter()
     await counter.increment("m")
     assert list(counter._counts) == [("m", llm_mod._quota_day())]
+
+
+async def test_embedding_batches_count_one_request_per_text(full_env: None) -> None:
+    # Gemini counts each text in an embed batch toward the 1,000/day limit.
+    settings = get_settings()
+    counter = MemoryDailyCounter()
+    fake_embed = FakeEmbeddings()
+    llm = Llm(settings, daily_counter=counter, model_factory=lambda role: fake_embed)
+    await llm.aembed_documents(["kısa metin"] * 7)
+    assert sum(counter._counts.values()) == 7
