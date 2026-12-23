@@ -125,6 +125,15 @@ PATTERNS = frozenset(
 # Extend as new error types appear; unknown class names are emitted as invalid.
 ERROR_CODES = frozenset(
     {
+        "TypeError",
+        "AttributeError",
+        "KeyError",
+        "InvalidAuthorizationSpecification",
+        "InvalidPassword",
+        "InvalidCatalogName",
+        "DatabaseError",
+        "InterfaceError",
+        "ProgrammingError",
         "OSError",
         "MissingSecretError",
         "OperationalError",
