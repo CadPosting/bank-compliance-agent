@@ -3,6 +3,7 @@ services:
     name: bank-compliance-api
     runtime: docker
     plan: free
+    region: frankfurt  # same region as the Neon database (eu-central-1)
     envVars:
       - key: GOOGLE_API_KEY
         sync: false
