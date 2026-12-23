@@ -1,0 +1,7 @@
+Sample data protection regulation draft.
+
+Article 3 - Lawful basis for processing
+The data controller must rely on one of the lawful bases listed in the act.
+
+Article 8 - Retention and deletion
+Personal data is kept no longer than necessary and deletion is completed in thirty days.

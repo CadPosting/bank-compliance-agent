@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/citations.test.ts","./src/citations.ts","./src/i18n.ts","./src/main.tsx","./src/sse.test.ts","./src/sse.ts","./src/types.ts","./e2e/app.e2e.ts","./vite.config.ts","./playwright.config.ts"],"version":"6.0.3"}

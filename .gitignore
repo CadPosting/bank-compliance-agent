@@ -1,0 +1,44 @@
+# Secrets: every env file except the placeholder templates
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+.neon
+
+# Internal planning and agent docs (kept local, not published)
+docs/product/
+docs/specs/
+docs/LOG.md
+docs/ERRORS.md
+CLAUDE.md
+AGENTS.md
+
+# Source PDFs (public docs, downloaded by the owner)
+data/sources/*.pdf
+data/sources/*.html
+
+# Scratch
+.internal/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+.DS_Store
+web/test-results/
+web/playwright-report/
+.neon
+node_modules/

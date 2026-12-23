@@ -1,0 +1,276 @@
+import { useRef, useState } from "react";
+import { MOCK, createThread, resume, sendMessage, toErrorEvent, withEndCheck } from "./api";
+import { findCitation, safeUrl, splitCitations } from "./citations";
+import { dict, type Dict, type Lang } from "./i18n";
+import type { Citation, ResumeAction, StreamEvent } from "./types";
+
+function errorText(ev: Extract<StreamEvent, { type: "error" }>, t: Dict): string {
+  if (ev.message) return ev.message;
+  if (ev.code === "premature") return t.errPremature;
+  if (ev.code === "malformed") return t.errMalformed;
+  if (ev.code === "rate") return t.errRate;
+  if (ev.code === "quota") return t.errQuota;
+  return t.errNetwork;
+}
+
+type Msg =
+  | { id: number; role: "user"; text: string }
+  | { id: number; role: "assistant"; text: string; citations: Citation[] }
+  | { id: number; role: "approval"; draft: string; outcome?: ResumeAction }
+  // Each error keeps the exact action that failed, so retry resends that one.
+  | { id: number; role: "error"; message: string; retry?: () => Promise<void> };
+
+type NewMsg = Msg extends infer M ? (M extends Msg ? Omit<M, "id"> : never) : never;
+const MAX_LEN = 2000;
+let nextId = 1;
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>("en");
+  const t = dict[lang];
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [node, setNode] = useState<string | null>(null);
+  const threadId = useRef<string | null>(null);
+
+  const pendingApproval = msgs.some((m) => m.role === "approval" && m.outcome === undefined);
+  const lastErrorId = [...msgs].reverse().find((m) => m.role === "error")?.id;
+
+  const push = (m: NewMsg) => {
+    const id = nextId++; // outside the updater: StrictMode may call updaters twice
+    setMsgs((xs) => [...xs, { ...m, id } as Msg]);
+  };
+
+  /** Runs one request. Returns true if the stream ended cleanly (done or interrupt). */
+  async function run(
+    events: () => AsyncGenerator<StreamEvent> | Promise<AsyncGenerator<StreamEvent>>,
+    retry: () => Promise<void>,
+  ): Promise<boolean> {
+    setBusy(true);
+    setNode(null);
+    try {
+      for await (const ev of withEndCheck(await events())) {
+        if (ev.type === "progress") setNode(ev.node);
+        else if (ev.type === "answer") push({ role: "assistant", text: ev.text, citations: ev.citations });
+        else if (ev.type === "interrupt") {
+          push({ role: "approval", draft: ev.draft });
+          return true;
+        } else if (ev.type === "error") {
+          push({ role: "error", message: errorText(ev, t), retry });
+          return false;
+        } else if (ev.type === "done") return true;
+      }
+      return false; // unreachable: withEndCheck always ends with a terminal event
+    } catch (e) {
+      push({ role: "error", message: errorText(toErrorEvent(e), t), retry });
+      return false;
+    } finally {
+      setBusy(false);
+      setNode(null);
+    }
+  }
+
+  async function onSend(e: React.FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || busy || pendingApproval || text.length > MAX_LEN) return;
+    setInput("");
+    push({ role: "user", text });
+    const action = async () => {
+      await run(async () => {
+        threadId.current ??= await createThread();
+        return sendMessage(threadId.current, text);
+      }, action);
+    };
+    await action();
+  }
+
+  async function onResume(msgId: number, action: ResumeAction, text?: string) {
+    const go = async () => {
+      // The card stays open until the server confirms; on failure the user can retry or choose again.
+      const ok = await run(() => resume(threadId.current!, action, text), go);
+      if (ok) setMsgs((xs) => xs.map((m) => (m.id === msgId && m.role === "approval" ? { ...m, outcome: action } : m)));
+    };
+    await go();
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-3 sm:px-6">
+      <header className="flex items-center justify-between gap-2 py-4">
+        <h1 className="text-lg font-semibold sm:text-xl">{t.title}</h1>
+        <button
+          type="button"
+          onClick={() => setLang(lang === "en" ? "tr" : "en")}
+          className="rounded border border-stone-300 px-3 py-1 text-sm hover:bg-stone-100"
+        >
+          {t.language}
+        </button>
+      </header>
+
+      <div role="note" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <strong>{t.disclaimerTitle}</strong> {t.disclaimer}
+        {MOCK && <p className="mt-1 font-medium">{t.mock}</p>}
+      </div>
+
+      <main className="flex-1 space-y-3 py-4" aria-live="polite">
+        {msgs.map((m) => (
+          <MessageView key={m.id} m={m} t={t} busy={busy} canRetry={m.id === lastErrorId && m.id === msgs[msgs.length - 1].id} onResume={onResume} />
+        ))}
+        {busy && (
+          <p className="flex items-center gap-2 text-sm text-stone-500">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-stone-400" />
+            {node ? (t.nodes[node] ?? node) : t.working}…
+          </p>
+        )}
+      </main>
+
+      {pendingApproval && <p className="text-sm text-stone-600">{t.approvalPending}</p>}
+      <form onSubmit={onSend} className="sticky bottom-0 flex gap-2 bg-stone-50 py-3">
+        <label className="sr-only" htmlFor="q">{t.placeholder}</label>
+        <textarea
+          id="q"
+          rows={2}
+          value={input}
+          maxLength={MAX_LEN}
+          disabled={pendingApproval}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder={t.placeholder}
+          className="flex-1 resize-none rounded border border-stone-300 p-2 text-base"
+        />
+        <button
+          type="submit"
+          disabled={busy || pendingApproval || !input.trim()}
+          className="rounded bg-stone-800 px-4 text-white disabled:opacity-40"
+        >
+          {t.send}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function MessageView(props: {
+  m: Msg;
+  t: Dict;
+  busy: boolean;
+  canRetry: boolean;
+  onResume: (id: number, a: ResumeAction, text?: string) => void;
+}) {
+  const { m, t } = props;
+  if (m.role === "user")
+    return <div className="ml-auto max-w-[85%] whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded bg-stone-800 p-3 text-white">{m.text}</div>;
+  if (m.role === "assistant") return <Answer text={m.text} citations={m.citations} t={t} />;
+  if (m.role === "approval") return <ApprovalCard m={m} t={t} busy={props.busy} onResume={props.onResume} />;
+  return (
+    <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+      <strong>{t.errorTitle}</strong> <span className="break-words">{m.message}</span>{" "}
+      {m.retry && props.canRetry && (
+        <button type="button" disabled={props.busy} onClick={m.retry} className="underline">
+          {t.retry}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// SEC-6: model text is rendered as React text nodes only, never as HTML.
+function Answer({ text, citations, t }: { text: string; citations: Citation[]; t: Dict }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className="max-w-[95%] rounded border border-stone-200 bg-white p-3">
+      <p className="whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
+        {splitCitations(text).map((s, i) =>
+          s.kind === "text" ? (
+            <span key={i}>{s.text}</span>
+          ) : (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setOpen(open === `${i}` ? null : `${i}`)}
+              aria-expanded={open === `${i}`}
+              className="mx-0.5 rounded bg-sky-100 px-1.5 py-0.5 align-baseline text-xs font-medium text-sky-900 hover:bg-sky-200"
+            >
+              {s.docId} p.{s.page}
+            </button>
+          ),
+        )}
+      </p>
+      {splitCitations(text).map((s, i) =>
+        s.kind === "cite" && open === `${i}` ? (
+          <Passage key={i} c={findCitation(citations, s.docId, s.page)} label={s.raw} t={t} onClose={() => setOpen(null)} />
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+function Passage({ c, label, t, onClose }: { c?: Citation; label: string; t: Dict; onClose: () => void }) {
+  const url = safeUrl(c?.source_url);
+  return (
+    <div role="dialog" aria-label={label} className="mt-2 rounded border border-sky-200 bg-sky-50 p-3 text-sm">
+      <div className="mb-1 flex justify-between gap-2">
+        <span className="font-medium">{label}</span>
+        <button type="button" onClick={onClose} className="text-stone-500 underline">{t.close}</button>
+      </div>
+      <blockquote className="whitespace-pre-wrap break-words text-stone-700">{c ? c.text : t.passageMissing}</blockquote>
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block break-all text-sky-800 underline">
+          {t.source}
+        </a>
+      )}
+    </div>
+  );
+}
+
+function ApprovalCard(props: {
+  m: Extract<Msg, { role: "approval" }>;
+  t: Dict;
+  busy: boolean;
+  onResume: (id: number, a: ResumeAction, text?: string) => void;
+}) {
+  const { m, t, busy, onResume } = props;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.draft);
+  const done = m.outcome !== undefined;
+  const outcomeText = { approve: t.approved, edit: t.edited, reject: t.rejected };
+  return (
+    <div className="rounded border-2 border-violet-300 bg-violet-50 p-3">
+      <p className="mb-2 font-medium">{t.approvalTitle}</p>
+      {editing && !done ? (
+        <textarea
+          value={draft}
+          maxLength={MAX_LEN}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={8}
+          className="w-full rounded border border-stone-300 p-2 text-base"
+        />
+      ) : (
+        <pre className="whitespace-pre-wrap break-words font-sans text-sm">{m.draft}</pre>
+      )}
+      {done ? (
+        <p className="mt-2 text-sm text-stone-600">{outcomeText[m.outcome!]}</p>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {editing ? (
+            <>
+              <button type="button" disabled={busy || !draft.trim()} onClick={() => onResume(m.id, "edit", draft)} className="rounded bg-violet-700 px-3 py-1.5 text-white disabled:opacity-40">{t.saveEdit}</button>
+              <button type="button" onClick={() => setEditing(false)} className="rounded border border-stone-300 px-3 py-1.5">{t.cancel}</button>
+            </>
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={() => onResume(m.id, "approve")} className="rounded bg-violet-700 px-3 py-1.5 text-white disabled:opacity-40">{t.approve}</button>
+              <button type="button" disabled={busy} onClick={() => setEditing(true)} className="rounded border border-stone-300 bg-white px-3 py-1.5">{t.edit}</button>
+              <button type="button" disabled={busy} onClick={() => onResume(m.id, "reject")} className="rounded border border-red-300 bg-white px-3 py-1.5 text-red-800">{t.reject}</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

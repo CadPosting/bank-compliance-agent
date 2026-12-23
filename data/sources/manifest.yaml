@@ -1,0 +1,64 @@
+# Source documents for ingestion (TDD 5.2). Pre-filled 2026-12-22.
+# Owner, before ingesting:
+#   1. All files downloaded 2026-12-22 into data/sources/ (not committed).
+#   2. `downloaded` is that date.
+#   3. Terms checked 2026-12-22 (see docs/LOG.md). Bank and KVKK-translation
+#      files must never be republished; the app only quotes short passages
+#      with a link back.
+# mevzuat.gov.tr: use the PDF links below; the viewer pages need JavaScript.
+
+- doc_id: kvkk-6698-tr
+  title: Kişisel Verilerin Korunması Kanunu (6698)
+  language: tr
+  file: kvkk-6698-tr.pdf
+  source_url: https://www.mevzuat.gov.tr/MevzuatMetin/1.5.6698.pdf
+  downloaded: 2026-12-22
+  terms_note: "Official text; FSEK 5846 Art. 31 makes any use of officially published laws and regulations free. Checked 2026-12-22."
+
+- doc_id: kvkk-6698-en
+  title: Personal Data Protection Law No. 6698 (official English text)
+  language: en
+  file: kvkk-6698-en.html
+  source_url: https://www.kvkk.gov.tr/Icerik/6649/Personal-Data-Protection-Law
+  downloaded: 2026-12-22
+  terms_note: "Official KVKK English translation, not itself the published law; kvkk.gov.tr shows no site terms (checked 2026-12-22). Use short quotes with attribution and a link back; do not republish the file."
+
+- doc_id: kvkk-silme-yonetmelik-tr
+  title: Kişisel Verilerin Silinmesi, Yok Edilmesi veya Anonim Hale Getirilmesi Hakkında Yönetmelik
+  language: tr
+  file: kvkk-silme-yonetmelik-tr.html
+  source_url: https://www.resmigazete.gov.tr/eskiler/2017/10/20171028-10.htm
+  downloaded: 2026-12-22
+  terms_note: "Official regulation, Resmî Gazete 30224 (28.10.2017). Official text; FSEK 5846 Art. 31 makes any use of officially published laws and regulations free. Checked 2026-12-22."
+
+- doc_id: bddk-bilgi-sistemleri-tr
+  title: Bankaların Bilgi Sistemleri ve Elektronik Bankacılık Hizmetleri Hakkında Yönetmelik
+  language: tr
+  file: bddk-bilgi-sistemleri-tr.pdf
+  source_url: https://www.mevzuat.gov.tr/File/GeneratePdf?mevzuatNo=34360&mevzuatTur=KurumVeKurulusYonetmeligi&mevzuatTertip=5
+  downloaded: 2026-12-22
+  terms_note: "Official BDDK regulation, Resmî Gazete 31069 (15.03.2020). Official text; FSEK 5846 Art. 31 makes any use of officially published laws and regulations free. Checked 2026-12-22."
+
+- doc_id: bddk-destek-hizmeti-tr
+  title: Bankaların Destek Hizmeti Almalarına İlişkin Yönetmelik
+  language: tr
+  file: bddk-destek-hizmeti-tr.pdf
+  source_url: https://www.mevzuat.gov.tr/File/GeneratePdf?mevzuatNo=15481&mevzuatTur=KurumVeKurulusYonetmeligi&mevzuatTertip=5
+  downloaded: 2026-12-22
+  terms_note: "Official BDDK regulation, Resmî Gazete 28106 (05.11.2011, amended). Official text; FSEK 5846 Art. 31 makes any use of officially published laws and regulations free. Checked 2026-12-22."
+
+- doc_id: garanti-kmh-bilgi-formu-tr
+  title: Garanti BBVA Kredili Mevduat Hesabı Kullandırım Bilgilendirme Formu
+  language: tr
+  file: garanti-kmh-bilgi-formu-tr.pdf
+  source_url: https://www.garantibbva.com.tr/content/dam/public-website/pdf/sozlesmeler/tr/2025/kredili-mevduat-hesabi-kullandirim-bilgilendirme-formu.pdf
+  downloaded: 2026-12-22
+  terms_note: "Public form; Garanti BBVA reserves all copyright (privacy policy page), with no reuse clause either way (checked 2026-12-22). Use short quotes with attribution and a link back; never republish the PDF."
+
+- doc_id: teb-kmh-bilgi-formu-tr
+  title: TEB Kredili Mevduat Hesabı Sözleşme Öncesi Bilgi Formu
+  language: tr
+  file: teb-kmh-bilgi-formu-tr.pdf
+  source_url: https://www.teb.com.tr/UPLOAD/PDF/2024/Mevduat/KMH/13.KRE.FR.3029-Kredili-Mevduat-Hesabi-Sozlesme-oncesi-Bilgi-Formu.pdf
+  downloaded: 2026-12-22
+  terms_note: "Public form; TEB footer says \"Her hakkı TEB A.Ş.ye aittir\", no terms page found (checked 2026-12-22). Use short quotes with attribution and a link back; never republish the PDF."

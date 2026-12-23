@@ -1,0 +1,7 @@
+Örnek Veri Koruma Yönetmeliği taslağıdır.
+
+Madde 5 - Veri işleminin hukuki dayanağı
+Veri sorumlusu, kişisel verileri işlemek için kanunda sayılan hukuki sebeplerden birine dayanmak zorundadır.
+
+Madde 12 - Silme ve yok etme
+Veri sorumlusu, güvenli saklama ve zamanında silme yükümlülüklerini yerine getirir.

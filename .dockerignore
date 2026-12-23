@@ -1,0 +1,11 @@
+.env*
+.internal/
+.venv/
+.git/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+data/sources/*.pdf
+data/sources/*.html
+web/node_modules/
