@@ -28,8 +28,7 @@ from app.cli import resume_command
 from app.graph.build import build_graph
 from app.graph.checkpoint import async_postgres_saver
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.state import new_turn_input
 
 
@@ -118,8 +117,7 @@ async def test_edit_resume_with_a_phone_leaves_no_raw_pii(full_env: None, schema
     draft_text = "Sayın müşteri, talebiniz işleme alınmıştır."
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="draft_email", language="tr", query="taslak"),
+            ClassifyOutput(guard_label="ok", route="draft_email", language="tr", query="taslak"),
             ai(draft_text),
             GradeOutput(grade="supported"),
         ]

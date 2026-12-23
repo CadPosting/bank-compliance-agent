@@ -22,8 +22,7 @@ import app.api.main as api_main
 from app.api.main import create_app
 from app.config import Settings
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.llm import MemoryDailyCounter
 from tests.graph.fakes import FakeLlm, FakeStore, ai, make_deps
 
@@ -139,8 +138,7 @@ async def test_api_end_to_end_persists_only_masked_pii_in_postgres(
 
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="draft_email", language="tr", query="taslak"),
+            ClassifyOutput(guard_label="ok", route="draft_email", language="tr", query="taslak"),
             ai(draft_text),
             GradeOutput(grade="supported"),
         ]

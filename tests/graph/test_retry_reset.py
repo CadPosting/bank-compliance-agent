@@ -13,8 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graph.build import build_graph
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.prompts import REFUSALS
 from app.graph.state import new_turn_input
 
@@ -26,16 +25,14 @@ async def test_second_turn_still_gets_its_retry(full_env: None) -> None:
     llm = FakeLlm(
         [
             # Turn 1
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="ilk sorgu"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="ilk sorgu"),
             ai("Birinci cevap [1]."),
             GradeOutput(grade="unsupported"),
             ai("ikinci sorgu"),
             ai("Yeniden birinci [1]."),
             GradeOutput(grade="unsupported"),
             # Turn 2
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="ikinci soru"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="ikinci soru"),
             ai("İkinci tur cevabı [1]."),
             GradeOutput(grade="unsupported"),
             ai("ikinci tur yeniden sorgu"),

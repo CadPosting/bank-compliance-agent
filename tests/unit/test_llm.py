@@ -547,3 +547,18 @@ async def test_embedding_batches_count_one_request_per_text(full_env: None) -> N
     llm = Llm(settings, daily_counter=counter, model_factory=lambda role: fake_embed)
     await llm.aembed_documents(["kısa metin"] * 7)
     assert sum(counter._counts.values()) == 7
+
+
+def test_provider_503_is_retryable() -> None:
+    from app.llm import _is_retryable
+
+    class GoogleAPIError(Exception):
+        pass
+
+    assert _is_retryable(GoogleAPIError("503 UNAVAILABLE. high demand"))
+
+    class ServerError(Exception):
+        code = 503
+
+    assert _is_retryable(ServerError("x"))
+    assert not _is_retryable(ValueError("400 bad request"))

@@ -17,8 +17,7 @@ from langgraph.types import Command
 
 from app.graph.build import build_graph
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.prompts import REFUSALS
 from app.graph.state import new_turn_input
 
@@ -29,8 +28,7 @@ def _draft_llm() -> FakeLlm:
     """Guard ok, router draft_email, the draft text, grade supported."""
     return FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="draft_email", language="tr", query="taslak"),
+            ClassifyOutput(guard_label="ok", route="draft_email", language="tr", query="taslak"),
             ai(_DRAFT_TEXT),
             GradeOutput(grade="supported"),
         ]

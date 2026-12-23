@@ -24,10 +24,9 @@ from langchain_core.tools import tool
 
 from app.graph.build import build_graph
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.nodes.tool_agent import tool_agent_node
-from app.graph.prompts import REFUSALS, ROUTER_SYSTEM, TOOL_ERROR, tool_error_text
+from app.graph.prompts import CLASSIFY_SYSTEM, REFUSALS, TOOL_ERROR, tool_error_text
 from app.graph.state import new_turn_input
 
 
@@ -53,8 +52,7 @@ def tool_route_llm(answer: str = "USD/TRY: 42.20", base: str = "USD") -> FakeLlm
     """
     return FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="usd try kuru"),
+            ClassifyOutput(guard_label="ok", route="tool", language="tr", query="usd try kuru"),
         ],
         tool_results=[
             tool_call("fake_get_exchange_rate", {"base": base, "quote": "TRY"}),
@@ -98,8 +96,7 @@ async def test_rag_route_never_starts_the_mcp_session(full_env: None) -> None:
     mcp = FailingMcp()
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="kredi notasyonu"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="kredi notasyonu"),
             ai("Kredi notasyonu [1] açıklamasıdır."),
             GradeOutput(grade="supported"),
         ]
@@ -122,11 +119,12 @@ async def test_tool_route_answers_with_rate_date_source(full_env: None) -> None:
     assert state["citations"] == []  # a tool answer has no citations
 
 
-def test_router_prompt_covers_a_dated_rate_question() -> None:
+def test_classify_prompt_covers_a_dated_rate_question() -> None:
     # The router used to allow ONLY a live rate, so a dated question could be
-    # refused before the dated tool ever ran. The prompt now names a date.
-    assert "ONLY a live" not in ROUTER_SYSTEM
-    assert "for a date" in ROUTER_SYSTEM
+    # refused before the dated tool ever ran. The merged classify prompt now
+    # names a date.
+    assert "ONLY a live" not in CLASSIFY_SYSTEM
+    assert "for a date" in CLASSIFY_SYSTEM
 
 
 @pytest.mark.parametrize(
@@ -143,8 +141,7 @@ async def test_dated_rate_request_reaches_the_tool_agent(
     # the date the user asked for (the dated tool reports it back).
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="usd try kuru"),
+            ClassifyOutput(guard_label="ok", route="tool", language="tr", query="usd try kuru"),
         ],
         tool_results=[
             tool_call(
@@ -186,8 +183,7 @@ async def test_tool_agent_is_told_todays_date(full_env: None) -> None:
     # the date the agent is given checkable.
     llm = SystemPromptLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="usd try kuru"),
+            ClassifyOutput(guard_label="ok", route="tool", language="tr", query="usd try kuru"),
         ],
         tool_results=[
             tool_call("fake_get_exchange_rate", {"base": "USD", "quote": "TRY"}),
@@ -217,8 +213,9 @@ async def test_both_agent_model_calls_pass_through_the_wrapper(full_env: None) -
         ("smart", ["fake_get_exchange_rate"]),
         ("smart", ["fake_get_exchange_rate"]),
     ]
-    # The guard and the router still went through plain ainvoke.
-    assert [role for role, _ in llm.calls] == ["fast", "fast"]
+    # The guard's classify call still went through plain ainvoke — and it is
+    # the only one: the merged router node makes no model call (SM5).
+    assert [role for role, _ in llm.calls] == ["fast"]
 
 
 async def test_tool_route_ends_without_grader(full_env: None) -> None:
@@ -279,8 +276,9 @@ async def test_agent_finish_without_a_tool_call_refuses_out_of_scope(full_env: N
     # out_of_scope refusal replaces the model's free text.
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="konut kredisi faiz oranı"),
+            ClassifyOutput(
+                guard_label="ok", route="tool", language="tr", query="konut kredisi faiz oranı"
+            ),
         ],
         tool_results=[AIMessage(content="Konut kredisi faiz oranları bankaya göre değişir.")],
     )
@@ -391,8 +389,7 @@ async def test_session_opened_through_the_graph_closes_from_the_owner_task(
     mcp = mcp_client.McpTools(env={mcp_client.MOCK_HTTP_ENV: "1"})
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="usd try kuru"),
+            ClassifyOutput(guard_label="ok", route="tool", language="tr", query="usd try kuru"),
         ],
         tool_results=[
             tool_call("get_exchange_rate", {"base": "USD", "quote": "TRY"}),

@@ -24,8 +24,7 @@ from fakes import FakeLlm, FakeStore, ai, make_deps  # noqa: E402
 from app.graph.build import build_graph  # noqa: E402
 from app.graph.checkpoint import async_postgres_saver  # noqa: E402
 from app.graph.nodes.grade import GradeOutput  # noqa: E402
-from app.graph.nodes.guard import GuardOutput  # noqa: E402
-from app.graph.nodes.router import RouterOutput  # noqa: E402
+from app.graph.nodes.guard import ClassifyOutput  # noqa: E402
 from app.graph.state import new_turn_input  # noqa: E402
 from app.pii import mask_pii  # noqa: E402
 
@@ -34,8 +33,7 @@ async def _run(conn_string: str, thread: str, message: str, answer: str) -> None
     config = {"configurable": {"thread_id": thread}}
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="notasyon"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="notasyon"),
             ai(answer),
             GradeOutput(grade="supported"),
         ]

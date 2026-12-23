@@ -20,7 +20,7 @@ from langgraph.types import Interrupt
 from app.cli import detect_language, main, run_turn
 from app.graph.build import build_graph
 from app.graph.deps import Deps
-from app.graph.nodes.guard import GuardOutput
+from app.graph.nodes.guard import ClassifyOutput
 
 
 @asynccontextmanager
@@ -75,7 +75,7 @@ def test_trace_root_run_input_holds_only_masked_text(full_env: None) -> None:
     # TDD 1.4: the trace (here, an in-process callback capturing the root
     # run's input) holds masked text only — no network, no LangSmith.
     capture = RootInputCapture()
-    llm = FakeLlm([GuardOutput(label="out_of_scope", language="tr")])
+    llm = FakeLlm([ClassifyOutput(guard_label="out_of_scope", route=None, language="tr", query="")])
     graph = build_graph(make_deps(llm, FakeStore()))
     asyncio.run(
         run_turn(

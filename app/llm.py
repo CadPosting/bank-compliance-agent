@@ -84,13 +84,16 @@ class QuotaExhausted(Exception):
 
 
 def _is_retryable(exc: BaseException) -> bool:
-    """A 429 (ResourceExhausted / RateLimitError) or a timeout is retryable."""
+    """A 429, a 503 "high demand" or a timeout is retryable (503s took out 8 of
+    43 items in the final-merged eval run, 2026-12-23)."""
     if isinstance(exc, TimeoutError):
         return True
     name = type(exc).__name__
     if name in ("ResourceExhausted", "RateLimitError"):
         return True
-    if getattr(exc, "code", None) == 429:  # google.genai.errors.ClientError
+    if getattr(exc, "code", None) in (429, 503):  # ClientError 429 / ServerError 503
+        return True
+    if name in ("ServiceUnavailable", "GoogleAPIError") and "503" in str(exc):
         return True
     return "429" in str(exc)
 

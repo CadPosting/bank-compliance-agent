@@ -1,59 +1,40 @@
-"""The ``router`` node (TDD 6, M2 Part B).
+"""The ``router`` node (TDD 6, M2 Part B; SM5 latency fix).
 
-Sets ``route`` (``rag``, ``tool``, ``out_of_scope``, ``draft_email``),
-``language`` and the retrieval ``query`` with a fast structured-output call.
-Fails closed: a parse error gives ``out_of_scope`` (recorded as
-``guard_label`` so ``refuse`` picks the matching text) and no route.
+No model call: the guard's classify call already returned the route, so
+this node reads it from the state and the turn continues on the edges of
+TDD 1.2 unchanged (``rag``/``draft_email`` retrieve, ``tool`` runs the
+tool agent, anything else refuses).
+
+Fails closed: a missing or invalid stored route — the guard's classify
+parse failed, or the classify result was inconsistent (``ok`` without a
+route) — clears the route and labels the turn ``out_of_scope`` so
+``after_router`` sends it to ``refuse``.
 """
 
 from __future__ import annotations
 
 import time
-from typing import Any, Literal
+from typing import Any
 
-from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph._node import _NodeWithConfig
-from pydantic import BaseModel
 
 from app.graph.deps import Deps
-from app.graph.nodes._util import last_user_text, request_id_from
-from app.graph.prompts import ROUTER_SYSTEM
+from app.graph.nodes._util import request_id_from
 from app.graph.state import AgentState
 from app.logging import get_logger
 
 _logger = get_logger("graph")
 
-Route = Literal["rag", "tool", "out_of_scope", "draft_email"]
-Language = Literal["tr", "en"]
-
-
-class RouterOutput(BaseModel):
-    """Structured output of the router call (TDD 6)."""
-
-    route: Route
-    language: Language
-    query: str
+#: The routes ``after_router`` knows; anything else fails closed.
+ValidRoutes = ("rag", "tool", "draft_email")
 
 
 async def _run(deps: Deps, state: AgentState, request_id: str | None) -> dict[str, Any]:
     started = time.monotonic()
-    messages: list[AnyMessage] = [
-        SystemMessage(ROUTER_SYSTEM),
-        HumanMessage(last_user_text(state)),
-    ]
-    result = await deps.llm.ainvoke("fast", messages, RouterOutput, request_id=request_id)
-    parsed = result if isinstance(result, RouterOutput) else None
-    if parsed is None:
-        # Fail closed: out_of_scope, and the guard edge already passed, so
-        # the router edge reads route=None and sends the turn to refuse.
-        update: dict[str, Any] = {"route": None, "guard_label": "out_of_scope"}
-    else:
-        update = {
-            "route": parsed.route,
-            "language": parsed.language,
-            "query": parsed.query,
-        }
+    update: dict[str, Any] = {}
+    if state.get("route") not in ValidRoutes:
+        update = {"route": None, "guard_label": "out_of_scope"}
     _logger.info(
         "router finished",
         extra={
@@ -67,7 +48,11 @@ async def _run(deps: Deps, state: AgentState, request_id: str | None) -> dict[st
 
 
 def router_node(deps: Deps) -> _NodeWithConfig[AgentState]:
-    """Bind ``deps`` and return the LangGraph node function."""
+    """Bind ``deps`` and return the LangGraph node function.
+
+    ``deps`` is unused now that the router makes no model call; the
+    signature stays so :func:`app.graph.build.build_graph` is unchanged.
+    """
 
     async def node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         return await _run(deps, state, request_id_from(config))

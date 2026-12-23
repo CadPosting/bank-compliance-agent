@@ -44,8 +44,7 @@ from app.api.main import app as module_app
 from app.config import Settings
 from app.graph.build import build_graph
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.prompts import REFUSALS
 from app.llm import MemoryDailyCounter, ModelBusy, PgDailyCounter, QuotaExhausted
 from app.logging import JsonFormatter
@@ -1346,8 +1345,7 @@ async def test_lifespan_accepts_injected_checkpointer(
 def _draft_real_llm(draft_text: str) -> FakeLlm:
     return FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="draft_email", language="tr", query="taslak"),
+            ClassifyOutput(guard_label="ok", route="draft_email", language="tr", query="taslak"),
             ai(draft_text),
             GradeOutput(grade="supported"),
         ]
@@ -1441,8 +1439,9 @@ async def test_real_graph_rag_turn_emits_citations_with_url_and_page(full_env: N
     )
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="en"),
-            RouterOutput(route="rag", language="en", query="delete personal data"),
+            ClassifyOutput(
+                guard_label="ok", route="rag", language="en", query="delete personal data"
+            ),
             ai("Delete data when grounds cease [1]."),
             GradeOutput(grade="supported"),
         ]
@@ -1481,8 +1480,7 @@ async def test_real_graph_tool_turn_with_fake_mcp_tools(full_env: None) -> None:
 
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="tool", language="tr", query="usd try kuru"),
+            ClassifyOutput(guard_label="ok", route="tool", language="tr", query="usd try kuru"),
         ],
         tool_results=[
             tool_call("fake_get_exchange_rate", {"base": "USD", "quote": "TRY"}),

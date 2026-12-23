@@ -15,8 +15,7 @@ from fakes import FakeLlm, FakeStore, ai, make_deps
 
 from app.graph.build import after_answer, after_retrieve, build_graph
 from app.graph.nodes.grade import GradeOutput
-from app.graph.nodes.guard import GuardOutput
-from app.graph.nodes.router import RouterOutput
+from app.graph.nodes.guard import ClassifyOutput
 from app.graph.prompts import REFUSALS
 from app.graph.state import new_turn_input
 
@@ -113,8 +112,7 @@ def test_builder_explicit_edges(full_env: None, use_grader: bool) -> None:
 async def test_guard_ok_routes_to_router(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="kredi notasyonu"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="kredi notasyonu"),
             ai("Kredi notasyonu [1] açıklamasıdır."),
             GradeOutput(grade="supported"),
         ]
@@ -129,9 +127,26 @@ async def test_guard_ok_routes_to_router(full_env: None) -> None:
     assert state["grade"] == "supported"
 
 
+async def test_rag_turn_makes_three_model_calls(full_env: None) -> None:
+    # SM5 latency fix: the guard and the router merged into one classify
+    # call, so a RAG answer costs three sequential model calls — classify
+    # (fast), answer (smart) and grade (fast). The router node reads the
+    # stored route and makes no model call of its own.
+    llm = FakeLlm(
+        [
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
+            ai("Cevap [1]."),
+            GradeOutput(grade="supported"),
+        ]
+    )
+    state = await graph_state(llm)
+    assert state["answer"] == "Cevap [sample-tr p.3]."
+    assert llm.calls == [("fast", ClassifyOutput), ("smart", None), ("fast", GradeOutput)]
+
+
 @pytest.mark.parametrize("label", ["injection", "pii_only", "out_of_scope"])
 async def test_guard_refusal_labels_refuse(full_env: None, label: str) -> None:
-    llm = FakeLlm([GuardOutput(label=label, language="tr")])  # type: ignore[arg-type]
+    llm = FakeLlm([ClassifyOutput(guard_label=label, route=None, language="tr", query="")])  # type: ignore[arg-type]
     state = await graph_state(llm)
     assert state["guard_label"] == label
     assert state["answer"] == REFUSALS[label]["tr"]  # type: ignore[index]
@@ -151,7 +166,9 @@ async def test_guard_refusal_labels_refuse(full_env: None, label: str) -> None:
 async def test_guard_language_drives_the_refusal(
     full_env: None, message: str, detected: str, language: str, refusal: str
 ) -> None:
-    llm = FakeLlm([GuardOutput(label="out_of_scope", language=language)])
+    llm = FakeLlm(
+        [ClassifyOutput(guard_label="out_of_scope", route=None, language=language, query="")]
+    )
     graph = build_graph(make_deps(llm, FakeStore()))
     state = await graph.ainvoke(new_turn_input(message, detected))  # type: ignore[arg-type]
     assert state["language"] == language  # the guard set it, not the CLI
@@ -159,9 +176,9 @@ async def test_guard_language_drives_the_refusal(
 
 
 async def test_guard_parse_failure_refuses_out_of_scope(full_env: None) -> None:
-    # An unparseable guard result fails closed: out_of_scope refusal without
-    # a router call (the fake router parse-failure test below does not cover
-    # this path — it starts from a parsed guard result).
+    # An unparseable classify result fails closed: out_of_scope refusal with
+    # no route (the missing-route test below covers the router node's own
+    # fail-closed path — it starts from a parsed classify result).
     llm = FakeLlm([None])
     state = await graph_state(llm)
     assert state["guard_label"] == "out_of_scope"
@@ -178,10 +195,12 @@ async def test_guard_parse_failure_refuses_out_of_scope(full_env: None) -> None:
 
 @pytest.mark.parametrize("label", ["ok", "injection", "pii_only", "out_of_scope"])
 async def test_guard_label_routes_correctly(full_env: None, label: str) -> None:
-    script: list[Any] = [GuardOutput(label=label, language="tr")]  # type: ignore[arg-type]
+    route: str | None = "rag" if label == "ok" else None
+    script: list[Any] = [
+        ClassifyOutput(guard_label=label, route=route, language="tr", query="kredi notasyonu")  # type: ignore[arg-type]
+    ]
     if label == "ok":
         script += [
-            RouterOutput(route="rag", language="tr", query="kredi notasyonu"),
             ai("Cevap [1]."),
             GradeOutput(grade="supported"),
         ]
@@ -191,11 +210,11 @@ async def test_guard_label_routes_correctly(full_env: None, label: str) -> None:
     state = await graph.ainvoke(new_turn_input("Kredi notasyonu nedir?", "tr"))
     assert state["guard_label"] == label
     # The guard ran first, with its structured-output schema.
-    assert llm.calls[0] == ("fast", GuardOutput)
+    assert llm.calls[0] == ("fast", ClassifyOutput)
     if label == "ok":
         # "ok" goes on to the router, retrieval and the answer.
         assert state["route"] == "rag"
-        assert llm.queries == ["kredi notasyonu"]
+        assert llm.queries == ["Kredi notasyonu nedir?"]  # the user's own question
         assert [chunk["chunk_id"] for chunk in state["chunks"]] == ["chunk-1"]
         assert state["answer"] == "Cevap [sample-tr p.3]."
     else:
@@ -216,7 +235,7 @@ async def test_refusal_labels_never_reach_retrieve(full_env: None, label: str) -
         async def asimilarity_search_with_score_by_vector(self, embedding: Any, *, k: int) -> Any:
             raise AssertionError("retrieve ran on a refused turn")
 
-    llm = FakeLlm([GuardOutput(label=label, language="tr")])  # type: ignore[arg-type]
+    llm = FakeLlm([ClassifyOutput(guard_label=label, route=None, language="tr", query="")])  # type: ignore[arg-type]
     graph = build_graph(make_deps(llm, ExplodingStore()))
     state = await graph.ainvoke(new_turn_input("Kredi notasyonu nedir?", "tr"))
     assert state["answer"] == REFUSALS[label]["tr"]  # type: ignore[index]
@@ -230,14 +249,13 @@ async def test_refusal_labels_never_reach_retrieve(full_env: None, label: str) -
 async def test_router_rag_retrieves_and_answers(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="kredi notasyonu"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="kredi notasyonu"),
             ai("Cevap [1]."),
             GradeOutput(grade="supported"),
         ]
     )
     state = await graph_state(llm)
-    assert llm.queries == ["kredi notasyonu"]  # the query went to the embedder
+    assert llm.queries == ["Kredi notasyonu nedir?"]  # the user's own question
     assert [chunk["chunk_id"] for chunk in state["chunks"]] == ["chunk-1"]
     assert state["answer"] == "Cevap [sample-tr p.3]."
 
@@ -254,25 +272,29 @@ async def test_router_draft_email_retrieves_then_drafts(full_env: None) -> None:
     # test_draft_approval.py.
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="draft_email", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="draft_email", language="tr", query="q"),
             ai("Sayın müşteri, kredi notasyonu hakkında bilgileri içerir."),
             GradeOutput(grade="unsupported"),
         ]
     )
     state = await graph_state(llm)
-    assert llm.queries == ["q"]  # retrieval happened before drafting
+    assert llm.queries == ["Kredi notasyonu nedir?"]  # retrieval happened before drafting
     assert state["draft"] == "Sayın müşteri, kredi notasyonu hakkında bilgileri içerir."
     assert state["answer"] == REFUSALS["unsupported"]["tr"]
     assert ("smart", None) in llm.calls  # the draft used the smart model
 
 
-async def test_router_parse_failure_refuses_out_of_scope(full_env: None) -> None:
-    llm = FakeLlm([GuardOutput(label="ok", language="tr"), None])
+async def test_missing_route_refuses_out_of_scope(full_env: None) -> None:
+    # SM5: the classify result carries the route, and the router node makes
+    # no model call. An "ok" label without a route (an inconsistent classify
+    # result) fails closed in the router: out_of_scope, no retrieval, and
+    # still only one model call for the whole turn.
+    llm = FakeLlm([ClassifyOutput(guard_label="ok", route=None, language="tr", query="")])
     state = await graph_state(llm)
     assert state["guard_label"] == "out_of_scope"
     assert state["route"] is None
     assert state["answer"] == REFUSALS["out_of_scope"]["tr"]
+    assert len(llm.calls) == 1  # the router never called a model
 
 
 # --- retrieve -> answer (conditional edge on route) ------------------------
@@ -287,8 +309,7 @@ async def test_after_retrieve_routes_on_state() -> None:
 async def test_retrieve_maps_metadata_to_state_chunks(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("Cevap [1]."),
             GradeOutput(grade="supported"),
         ]
@@ -339,8 +360,7 @@ async def test_retrieve_failure_propagates_and_logs(
 async def test_answer_goes_to_grade(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("Cevap [1]."),
             GradeOutput(grade="supported"),
         ]
@@ -353,8 +373,7 @@ async def test_answer_goes_to_grade(full_env: None) -> None:
 async def test_answer_without_grader_ends_directly(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("Cevap [1]."),
         ]
     )
@@ -381,8 +400,7 @@ async def test_answer_not_found_refuses_without_grading(full_env: None, token: s
     # runs on it and the refusal lands in the thread history like any refusal.
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai(token),
         ]
     )
@@ -400,8 +418,7 @@ async def test_answer_not_found_refuses_without_grader(full_env: None) -> None:
     # turn is finalized by refuse: the token never reaches the history.
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("NOT_FOUND"),
         ]
     )
@@ -413,23 +430,26 @@ async def test_answer_not_found_refuses_without_grader(full_env: None) -> None:
     assert not any(getattr(m, "content", None) == "NOT_FOUND" for m in state["messages"])
 
 
-# --- router -> refuse (route "out_of_scope", EP-M4-4) -------------------------
+# --- classify "out_of_scope" -> refuse (EP-M4-4) ------------------------------
 
 
-async def test_router_out_of_scope_refuses_without_retrieval(full_env: None) -> None:
-    # EP-M4-4: the router may answer "out_of_scope" (live data that is not an
-    # exchange rate, or a question the documents cannot answer). It goes
-    # straight to refuse with the fixed out_of_scope text; no retrieval runs.
+async def test_out_of_scope_refuses_without_retrieval(full_env: None) -> None:
+    # EP-M4-4: live data that is not an exchange rate, or a question the
+    # documents cannot answer, is labelled out_of_scope with a null route.
+    # It goes straight to refuse with the fixed out_of_scope text; no
+    # retrieval runs and no further model call happens.
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="out_of_scope", language="tr", query="faiz oranı"),
+            ClassifyOutput(
+                guard_label="out_of_scope", route=None, language="tr", query="faiz oranı"
+            ),
         ]
     )
     state = await graph_state(llm)
-    assert state["route"] == "out_of_scope"
+    assert state["route"] is None
     assert llm.queries == []  # retrieval never ran
     assert state["answer"] == REFUSALS["out_of_scope"]["tr"]
+    assert len(llm.calls) == 1  # only the classify call
 
 
 # --- grade -> END / rewrite_query / refuse ---------------------------------
@@ -438,8 +458,7 @@ async def test_router_out_of_scope_refuses_without_retrieval(full_env: None) -> 
 async def test_grade_unsupported_retries_once_then_ends(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="kredi notasyonu"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="kredi notasyonu"),
             ai("Eski cevap [1]."),
             GradeOutput(grade="unsupported"),
             ai("kredi notasyonu faiz"),  # rewrite_query
@@ -448,7 +467,7 @@ async def test_grade_unsupported_retries_once_then_ends(full_env: None) -> None:
         ]
     )
     state = await graph_state(llm)
-    assert llm.queries == ["kredi notasyonu", "kredi notasyonu faiz"]
+    assert llm.queries == ["Kredi notasyonu nedir?", "kredi notasyonu faiz"]
     assert state["retries"] == 1
     assert state["answer"] == "Yeni cevap [sample-tr p.3]."
     assert state["grade"] == "supported"
@@ -457,8 +476,7 @@ async def test_grade_unsupported_retries_once_then_ends(full_env: None) -> None:
 async def test_grade_unsupported_after_retry_refuses(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("Eski cevap [1]."),
             GradeOutput(grade="unsupported"),
             ai("yeni sorgu"),
@@ -477,8 +495,7 @@ async def test_grade_unsupported_after_retry_refuses(full_env: None) -> None:
 async def test_unknown_marker_is_unsupported_without_grade_call(full_env: None) -> None:
     llm = FakeLlm(
         [
-            GuardOutput(label="ok", language="tr"),
-            RouterOutput(route="rag", language="tr", query="q"),
+            ClassifyOutput(guard_label="ok", route="rag", language="tr", query="q"),
             ai("Bilinmeyen kaynak [5]."),  # only one chunk exists
             ai("yeni sorgu"),
             ai("Cevap [1]."),
@@ -495,7 +512,7 @@ async def test_unknown_marker_is_unsupported_without_grade_call(full_env: None) 
 
 
 async def test_refusal_ends_the_graph(full_env: None) -> None:
-    llm = FakeLlm([GuardOutput(label="injection", language="tr")])
+    llm = FakeLlm([ClassifyOutput(guard_label="injection", route=None, language="tr", query="")])
     state = await graph_state(llm)  # returns: the graph reached END
     assert state["answer"] == REFUSALS["injection"]["tr"]
     # The edge itself is asserted by test_compiled_graph_edges_match_tdd_1_2;
@@ -527,3 +544,11 @@ def test_list_markers_are_rendered_and_unknown_ones_flagged() -> None:
     assert text == "A [d p.1] [d p.2]. B [d p.2] [9]."
     assert cites == ["d:p1:c0", "d:p2:c0", "[9]"]
     assert occurrences == ["d:p1:c0", "d:p2:c0", "d:p2:c0", "[9]"]
+
+
+async def test_refusal_label_clears_a_stray_route(full_env: None) -> None:
+    # Codex review: a refused message must not keep a route in state.
+    llm = FakeLlm([ClassifyOutput(guard_label="injection", route="rag", language="en", query="x")])
+    state = await graph_state(llm)
+    assert state["route"] is None
+    assert state["guard_label"] == "injection"
