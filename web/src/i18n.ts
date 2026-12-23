@@ -41,6 +41,7 @@ const en = {
   close: "Close",
   tooLong: "Please keep it under 2000 characters.",
   mock: "Mock mode: no backend, answers are made up.",
+  darkMode: "Dark mode",
   language: "Türkçe",
 };
 
@@ -85,6 +86,7 @@ const tr: typeof en = {
   close: "Kapat",
   tooLong: "Lütfen 2000 karakteri geçmeyin.",
   mock: "Deneme modu: sunucu yok, yanıtlar uydurma.",
+  darkMode: "Koyu tema",
   language: "English",
 };
 

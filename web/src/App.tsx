@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MOCK, createThread, resume, sendMessage, toErrorEvent, withEndCheck } from "./api";
 import { findCitation, safeUrl, splitCitations } from "./citations";
 import { dict, type Dict, type Lang } from "./i18n";
+import { applyTheme, initialTheme, toggleTheme } from "./theme";
 import type { Citation, ResumeAction, StreamEvent } from "./types";
 
 function errorText(ev: Extract<StreamEvent, { type: "error" }>, t: Dict): string {
@@ -25,6 +26,17 @@ const MAX_LEN = 2000;
 let nextId = 1;
 
 export default function App() {
+  const [theme, setTheme] = useState(() => initialTheme(window.localStorage, window.matchMedia("(prefers-color-scheme: dark)").matches));
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => {
+      const next = initialTheme(window.localStorage, media.matches);
+      applyTheme(next);
+      setTheme(next);
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [lang, setLang] = useState<Lang>("en");
   const t = dict[lang];
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -96,11 +108,16 @@ export default function App() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-4xl flex-col px-4 sm:px-8">
-      <header className="flex items-center justify-between gap-3 border-b border-slate-200 py-5 sm:py-6">
+      <header className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 py-5 sm:py-6">
         <div className="flex min-w-0 items-center gap-3">
           <span aria-hidden="true" className="brand-mark">B</span>
-          <div><p className="eyebrow">{t.eyebrow}</p><h1 className="text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{t.title}</h1></div>
+          <div><p className="eyebrow">{t.eyebrow}</p><h1 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">{t.title}</h1></div>
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+        <button type="button" role="switch" aria-label={t.darkMode} aria-checked={theme === "dark"}
+          className="theme-switch" onClick={() => { const next = toggleTheme(theme, window.localStorage); applyTheme(next); setTheme(next); }}>
+          <span aria-hidden="true" className="theme-switch-thumb" />
+        </button>
         <button
           type="button"
           onClick={() => setLang(lang === "en" ? "tr" : "en")}
@@ -108,6 +125,7 @@ export default function App() {
         >
           {t.language}
         </button>
+        </div>
       </header>
 
       <div role="note" className="notice mt-5">
@@ -119,8 +137,8 @@ export default function App() {
         {msgs.length === 0 && !busy && (
           <section className="welcome" aria-labelledby="welcome-title">
             <div aria-hidden="true" className="welcome-icon">✦</div>
-            <h2 id="welcome-title" className="mt-5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{t.welcome}</h2>
-            <p className="mt-2 max-w-xl leading-relaxed text-slate-600">{t.welcomeText}</p>
+            <h2 id="welcome-title" className="mt-5 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl">{t.welcome}</h2>
+            <p className="mt-2 max-w-xl leading-relaxed text-slate-600 dark:text-slate-300">{t.welcomeText}</p>
             <p className="eyebrow mt-8">{t.examplesLabel}</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {t.examples.map((example) => <button key={example} type="button" className="example" onClick={() => { setInput(example); document.getElementById("q")?.focus(); }}>{example}<span aria-hidden="true">↗</span></button>)}
@@ -138,7 +156,7 @@ export default function App() {
         )}
       </main>
 
-      {pendingApproval && <p className="mb-2 text-sm font-medium text-amber-900">{t.approvalPending}</p>}
+      {pendingApproval && <p className="mb-2 text-sm font-medium text-amber-900 dark:text-amber-200">{t.approvalPending}</p>}
       <form onSubmit={onSend} className="composer sticky bottom-0">
         <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor="q">{t.placeholder}</label>
@@ -166,7 +184,7 @@ export default function App() {
           {t.send}
         </button>
         </div>
-        <p className="mt-2 hidden text-xs text-slate-500 sm:block">{t.inputHint}</p>
+        <p className="mt-2 hidden text-xs text-slate-500 dark:text-slate-300 sm:block">{t.inputHint}</p>
       </form>
     </div>
   );
@@ -233,11 +251,11 @@ function Passage({ c, label, t, onClose }: { c?: Citation; label: string; t: Dic
     <div role="dialog" aria-label={label} className="passage">
       <div className="mb-1 flex justify-between gap-2">
         <span className="font-medium">{label}</span>
-        <button type="button" onClick={onClose} className="text-stone-500 underline">{t.close}</button>
+        <button type="button" onClick={onClose} className="text-stone-500 dark:text-slate-300 underline">{t.close}</button>
       </div>
-      <blockquote className="whitespace-pre-wrap break-words text-stone-700">{c ? c.text : t.passageMissing}</blockquote>
+      <blockquote className="whitespace-pre-wrap break-words text-stone-700 dark:text-slate-200">{c ? c.text : t.passageMissing}</blockquote>
       {url && (
-        <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block break-all text-sky-800 underline">
+        <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block break-all text-sky-800 dark:text-sky-300 underline">
           {t.source}
         </a>
       )}
@@ -259,7 +277,7 @@ function ApprovalCard(props: {
   return (
     <div className="approval-card">
       {!done && <p className="decision-badge">{t.decision}</p>}
-      <p className="mb-3 mt-2 font-semibold text-slate-900">{t.approvalTitle}</p>
+      <p className="mb-3 mt-2 font-semibold text-slate-900 dark:text-slate-100">{t.approvalTitle}</p>
       {editing && !done ? (
         <textarea
           aria-label={t.draftLabel}
@@ -273,7 +291,7 @@ function ApprovalCard(props: {
         <pre className="draft-preview">{m.draft}</pre>
       )}
       {done ? (
-        <p className="mt-2 text-sm text-stone-600">{outcomeText[m.outcome!]}</p>
+        <p className="mt-2 text-sm text-stone-600 dark:text-slate-300">{outcomeText[m.outcome!]}</p>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
           {editing ? (

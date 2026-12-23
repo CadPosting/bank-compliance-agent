@@ -97,3 +97,59 @@ test("model markup is shown as plain text, never run", async ({ page }) => {
   await ask(page, "xss check");
   await expect(page.getByText("<script>alert(1)</script>", { exact: false })).toBeVisible();
 });
+
+test("dark mode switch persists and has a translated label", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  const toggle = page.getByRole("switch", { name: "Dark mode" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Türkçe" }).click();
+  await expect(page.getByRole("switch", { name: "Koyu tema" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("dark mode uses a dark page background with readable title", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  const body = page.locator("body");
+  const lightBackground = await body.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.getByRole("switch", { name: "Dark mode" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  // Tailwind's color transitions run ~150 ms; read the settled colors.
+  await page.waitForTimeout(400);
+  const colors = await page.evaluate(() => {
+    // Tailwind v4 emits oklch(); let the browser convert every color to sRGB.
+    const toRgb = (css: string) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    };
+    return {
+      background: toRgb(getComputedStyle(document.body).backgroundColor),
+      title: toRgb(getComputedStyle(document.querySelector("h1")!).color),
+      composer: toRgb(getComputedStyle(document.querySelector(".composer")!).backgroundColor),
+    };
+  });
+  const luminance = (color: string) => {
+    const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    const linear = channels.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  };
+  const background = luminance(colors.background);
+  const title = luminance(colors.title);
+  expect(background).toBeLessThan(0.2);
+  expect((Math.max(background, title) + 0.05) / (Math.min(background, title) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  expect(colors.composer).toBe(colors.background);
+  await page.getByRole("switch", { name: "Dark mode" }).click();
+  await expect(body).toHaveCSS("background-color", lightBackground);
+});
