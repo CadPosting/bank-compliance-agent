@@ -2,6 +2,14 @@ export type Lang = "en" | "tr";
 
 const en = {
   title: "Bank compliance assistant",
+  eyebrow: "COMPLIANCE WORKSPACE",
+  welcome: "How can I help today?",
+  welcomeText: "Ask a question about banking rules or explore an example to get started.",
+  examplesLabel: "Try an example",
+  examples: ["When should personal data be deleted under KVKK?", "What are the rules for outsourcing banking services?", "How is overdraft interest calculated?", "What is the USD/TRY exchange rate today?"],
+  decision: "Needs your decision",
+  draftLabel: "Email draft",
+  inputHint: "Enter to send · Shift + Enter for a new line",
   disclaimerTitle: "This is a demo.",
   disclaimer:
     "Answers come only from public KVKK and BDDK documents and are not legal advice. Please don't type real customer data, names, IDs or account numbers here.",
@@ -38,6 +46,14 @@ const en = {
 
 const tr: typeof en = {
   title: "Banka uyum asistanı",
+  eyebrow: "UYUM ÇALIŞMA ALANI",
+  welcome: "Bugün size nasıl yardımcı olabilirim?",
+  welcomeText: "Bankacılık kuralları hakkında soru sorun veya başlamak için bir örnek seçin.",
+  examplesLabel: "Örnek sorular",
+  examples: ["KVKK kapsamında kişisel veriler ne zaman silinmeli?", "Bankalarda dış hizmet alımına ilişkin kurallar nelerdir?", "Ek hesap faizi nasıl hesaplanır?", "Bugünkü USD/TRY kuru nedir?"],
+  decision: "Kararınızı bekliyor",
+  draftLabel: "E-posta taslağı",
+  inputHint: "Göndermek için Enter · Yeni satır için Shift + Enter",
   disclaimerTitle: "Bu bir demo.",
   disclaimer:
     "Yanıtlar yalnızca kamuya açık KVKK ve BDDK belgelerine dayanır, hukuki tavsiye değildir. Lütfen buraya gerçek müşteri verisi, isim, kimlik ya da hesap numarası yazmayın.",

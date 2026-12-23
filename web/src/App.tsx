@@ -95,37 +95,52 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-3 sm:px-6">
-      <header className="flex items-center justify-between gap-2 py-4">
-        <h1 className="text-lg font-semibold sm:text-xl">{t.title}</h1>
+    <div className="mx-auto flex min-h-dvh max-w-4xl flex-col px-4 sm:px-8">
+      <header className="flex items-center justify-between gap-3 border-b border-slate-200 py-5 sm:py-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <span aria-hidden="true" className="brand-mark">B</span>
+          <div><p className="eyebrow">{t.eyebrow}</p><h1 className="text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{t.title}</h1></div>
+        </div>
         <button
           type="button"
           onClick={() => setLang(lang === "en" ? "tr" : "en")}
-          className="rounded border border-stone-300 px-3 py-1 text-sm hover:bg-stone-100"
+          className="language-button"
         >
           {t.language}
         </button>
       </header>
 
-      <div role="note" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <div role="note" className="notice mt-5">
         <strong>{t.disclaimerTitle}</strong> {t.disclaimer}
         {MOCK && <p className="mt-1 font-medium">{t.mock}</p>}
       </div>
 
-      <main className="flex-1 space-y-3 py-4" aria-live="polite">
+      <main className="flex-1 space-y-5 py-6 sm:py-8" aria-live="polite">
+        {msgs.length === 0 && !busy && (
+          <section className="welcome" aria-labelledby="welcome-title">
+            <div aria-hidden="true" className="welcome-icon">✦</div>
+            <h2 id="welcome-title" className="mt-5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{t.welcome}</h2>
+            <p className="mt-2 max-w-xl leading-relaxed text-slate-600">{t.welcomeText}</p>
+            <p className="eyebrow mt-8">{t.examplesLabel}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {t.examples.map((example) => <button key={example} type="button" className="example" onClick={() => { setInput(example); document.getElementById("q")?.focus(); }}>{example}<span aria-hidden="true">↗</span></button>)}
+            </div>
+          </section>
+        )}
         {msgs.map((m) => (
           <MessageView key={m.id} m={m} t={t} busy={busy} canRetry={m.id === lastErrorId && m.id === msgs[msgs.length - 1].id} onResume={onResume} />
         ))}
         {busy && (
-          <p className="flex items-center gap-2 text-sm text-stone-500">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-stone-400" />
+          <p role="status" className="progress">
+            <span className="progress-dot" aria-hidden="true" />
             {node ? (t.nodes[node] ?? node) : t.working}…
           </p>
         )}
       </main>
 
-      {pendingApproval && <p className="text-sm text-stone-600">{t.approvalPending}</p>}
-      <form onSubmit={onSend} className="sticky bottom-0 flex gap-2 bg-stone-50 py-3">
+      {pendingApproval && <p className="mb-2 text-sm font-medium text-amber-900">{t.approvalPending}</p>}
+      <form onSubmit={onSend} className="composer sticky bottom-0">
+        <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor="q">{t.placeholder}</label>
         <textarea
           id="q"
@@ -141,15 +156,17 @@ export default function App() {
             }
           }}
           placeholder={t.placeholder}
-          className="flex-1 resize-none rounded border border-stone-300 p-2 text-base"
+          className="composer-input"
         />
         <button
           type="submit"
           disabled={busy || pendingApproval || !input.trim()}
-          className="rounded bg-stone-800 px-4 text-white disabled:opacity-40"
+          className="primary-button"
         >
           {t.send}
         </button>
+        </div>
+        <p className="mt-2 hidden text-xs text-slate-500 sm:block">{t.inputHint}</p>
       </form>
     </div>
   );
@@ -164,14 +181,14 @@ function MessageView(props: {
 }) {
   const { m, t } = props;
   if (m.role === "user")
-    return <div className="ml-auto max-w-[85%] whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded bg-stone-800 p-3 text-white">{m.text}</div>;
+    return <div className="user-message">{m.text}</div>;
   if (m.role === "assistant") return <Answer text={m.text} citations={m.citations} t={t} />;
   if (m.role === "approval") return <ApprovalCard m={m} t={t} busy={props.busy} onResume={props.onResume} />;
   return (
-    <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+    <div role="alert" className="error-card">
       <strong>{t.errorTitle}</strong> <span className="break-words">{m.message}</span>{" "}
       {m.retry && props.canRetry && (
-        <button type="button" disabled={props.busy} onClick={m.retry} className="underline">
+        <button type="button" disabled={props.busy} onClick={m.retry} className="font-semibold underline underline-offset-2">
           {t.retry}
         </button>
       )}
@@ -183,7 +200,7 @@ function MessageView(props: {
 function Answer({ text, citations, t }: { text: string; citations: Citation[]; t: Dict }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className="max-w-[95%] rounded border border-stone-200 bg-white p-3">
+    <div className="answer-card">
       <p className="whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
         {splitCitations(text).map((s, i) =>
           s.kind === "text" ? (
@@ -194,7 +211,7 @@ function Answer({ text, citations, t }: { text: string; citations: Citation[]; t
               type="button"
               onClick={() => setOpen(open === `${i}` ? null : `${i}`)}
               aria-expanded={open === `${i}`}
-              className="mx-0.5 rounded bg-sky-100 px-1.5 py-0.5 align-baseline text-xs font-medium text-sky-900 hover:bg-sky-200"
+              className="citation"
             >
               {s.docId} p.{s.page}
             </button>
@@ -213,7 +230,7 @@ function Answer({ text, citations, t }: { text: string; citations: Citation[]; t
 function Passage({ c, label, t, onClose }: { c?: Citation; label: string; t: Dict; onClose: () => void }) {
   const url = safeUrl(c?.source_url);
   return (
-    <div role="dialog" aria-label={label} className="mt-2 rounded border border-sky-200 bg-sky-50 p-3 text-sm">
+    <div role="dialog" aria-label={label} className="passage">
       <div className="mb-1 flex justify-between gap-2">
         <span className="font-medium">{label}</span>
         <button type="button" onClick={onClose} className="text-stone-500 underline">{t.close}</button>
@@ -240,18 +257,20 @@ function ApprovalCard(props: {
   const done = m.outcome !== undefined;
   const outcomeText = { approve: t.approved, edit: t.edited, reject: t.rejected };
   return (
-    <div className="rounded border-2 border-violet-300 bg-violet-50 p-3">
-      <p className="mb-2 font-medium">{t.approvalTitle}</p>
+    <div className="approval-card">
+      {!done && <p className="decision-badge">{t.decision}</p>}
+      <p className="mb-3 mt-2 font-semibold text-slate-900">{t.approvalTitle}</p>
       {editing && !done ? (
         <textarea
+          aria-label={t.draftLabel}
           value={draft}
           maxLength={MAX_LEN}
           onChange={(e) => setDraft(e.target.value)}
           rows={8}
-          className="w-full rounded border border-stone-300 p-2 text-base"
+          className="draft-input"
         />
       ) : (
-        <pre className="whitespace-pre-wrap break-words font-sans text-sm">{m.draft}</pre>
+        <pre className="draft-preview">{m.draft}</pre>
       )}
       {done ? (
         <p className="mt-2 text-sm text-stone-600">{outcomeText[m.outcome!]}</p>
@@ -259,14 +278,14 @@ function ApprovalCard(props: {
         <div className="mt-3 flex flex-wrap gap-2">
           {editing ? (
             <>
-              <button type="button" disabled={busy || !draft.trim()} onClick={() => onResume(m.id, "edit", draft)} className="rounded bg-violet-700 px-3 py-1.5 text-white disabled:opacity-40">{t.saveEdit}</button>
-              <button type="button" onClick={() => setEditing(false)} className="rounded border border-stone-300 px-3 py-1.5">{t.cancel}</button>
+              <button type="button" disabled={busy || !draft.trim()} onClick={() => onResume(m.id, "edit", draft)} className="action-primary">{t.saveEdit}</button>
+              <button type="button" onClick={() => setEditing(false)} className="action-secondary">{t.cancel}</button>
             </>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={() => onResume(m.id, "approve")} className="rounded bg-violet-700 px-3 py-1.5 text-white disabled:opacity-40">{t.approve}</button>
-              <button type="button" disabled={busy} onClick={() => setEditing(true)} className="rounded border border-stone-300 bg-white px-3 py-1.5">{t.edit}</button>
-              <button type="button" disabled={busy} onClick={() => onResume(m.id, "reject")} className="rounded border border-red-300 bg-white px-3 py-1.5 text-red-800">{t.reject}</button>
+              <button type="button" disabled={busy} onClick={() => onResume(m.id, "approve")} className="action-primary">{t.approve}</button>
+              <button type="button" disabled={busy} onClick={() => setEditing(true)} className="action-secondary">{t.edit}</button>
+              <button type="button" disabled={busy} onClick={() => onResume(m.id, "reject")} className="action-reject">{t.reject}</button>
             </>
           )}
         </div>
