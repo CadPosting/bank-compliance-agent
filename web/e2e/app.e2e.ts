@@ -78,6 +78,25 @@ test("EN/TR toggle switches UI strings", async ({ page }) => {
 test.describe("mobile 390x844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("examples scroll above the composer and send immediately", async ({ page }) => {
+    const examples = page.locator(".example");
+    await expect(examples).toHaveCount(4);
+    for (const example of await examples.all()) {
+      await example.evaluate((element) => element.scrollIntoView({ block: "end" }));
+      const box = await example.boundingBox();
+      const composer = await page.locator(".composer").boundingBox();
+      expect(box).not.toBeNull();
+      expect(composer).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(composer!.y + 0.5); // sub-pixel rounding
+    }
+    const text = await examples.last().innerText();
+    await examples.last().click();
+    await expect(page.locator(".user-message")).toContainText(text.replace("↗", "").trim());
+    await expect(page.getByRole("status").or(page.locator(".answer-card"))).toBeVisible();
+    await expect(page.locator(".answer-card")).toBeVisible();
+  });
+
   test("no horizontal overflow, even with long answer and approval card", async ({ page }) => {
     const overflow = () =>
       page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
@@ -91,6 +110,26 @@ test.describe("mobile 390x844", () => {
     expect(await overflow()).toBe(false);
   });
 });
+
+for (const { width, height } of [{ width: 390, height: 844 }, { width: 360, height: 740 }]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+  test(`examples remain tappable at ${width}x${height} in ${colorScheme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    await page.reload();
+    const examples = page.locator(".example");
+    await expect(examples).toHaveCount(4);
+    for (const example of await examples.all()) {
+      await example.evaluate((element) => element.scrollIntoView({ block: "end" }));
+      const box = (await example.boundingBox())!;
+      const composer = (await page.locator(".composer").boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(composer.y + 0.5); // sub-pixel rounding
+      await expect(example).toBeInViewport({ ratio: 0.99 }); // sub-pixel rounding
+    }
+  });
+  }
+}
 
 
 test("model markup is shown as plain text, never run", async ({ page }) => {

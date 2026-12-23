@@ -44,6 +44,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [node, setNode] = useState<string | null>(null);
   const threadId = useRef<string | null>(null);
+  const messageArea = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (msgs.length > 0 && messageArea.current) {
+      messageArea.current.scrollTop = messageArea.current.scrollHeight;
+    }
+  }, [msgs, busy, node]);
 
   const pendingApproval = msgs.some((m) => m.role === "approval" && m.outcome === undefined);
   const lastErrorId = [...msgs].reverse().find((m) => m.role === "error")?.id;
@@ -82,9 +89,8 @@ export default function App() {
     }
   }
 
-  async function onSend(e: React.FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
+  async function send(rawText: string) {
+    const text = rawText.trim();
     if (!text || busy || pendingApproval || text.length > MAX_LEN) return;
     setInput("");
     push({ role: "user", text });
@@ -107,7 +113,7 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-4xl flex-col px-4 sm:px-8">
+    <div className="mx-auto flex h-dvh max-w-4xl flex-col px-4 sm:px-8">
       <header className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 py-5 sm:py-6">
         <div className="flex min-w-0 items-center gap-3">
           <span aria-hidden="true" className="brand-mark">B</span>
@@ -133,7 +139,7 @@ export default function App() {
         {MOCK && <p className="mt-1 font-medium">{t.mock}</p>}
       </div>
 
-      <main className="flex-1 space-y-5 py-6 sm:py-8" aria-live="polite">
+      <main ref={messageArea} className="min-h-0 flex-1 space-y-5 overflow-y-auto py-6 sm:py-8" aria-live="polite">
         {msgs.length === 0 && !busy && (
           <section className="welcome" aria-labelledby="welcome-title">
             <div aria-hidden="true" className="welcome-icon">✦</div>
@@ -141,7 +147,7 @@ export default function App() {
             <p className="mt-2 max-w-xl leading-relaxed text-slate-600 dark:text-slate-300">{t.welcomeText}</p>
             <p className="eyebrow mt-8">{t.examplesLabel}</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {t.examples.map((example) => <button key={example} type="button" className="example" onClick={() => { setInput(example); document.getElementById("q")?.focus(); }}>{example}<span aria-hidden="true">↗</span></button>)}
+              {t.examples.map((example) => <button key={example} type="button" className="example" onClick={() => { void send(example); }}>{example}<span aria-hidden="true">↗</span></button>)}
             </div>
           </section>
         )}
@@ -157,7 +163,7 @@ export default function App() {
       </main>
 
       {pendingApproval && <p className="mb-2 text-sm font-medium text-amber-900 dark:text-amber-200">{t.approvalPending}</p>}
-      <form onSubmit={onSend} className="composer sticky bottom-0">
+      <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="composer shrink-0">
         <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor="q">{t.placeholder}</label>
         <textarea

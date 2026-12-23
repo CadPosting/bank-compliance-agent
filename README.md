@@ -4,6 +4,12 @@ A question-answering agent for compliance and operations staff at a Turkish bank
 
 Built with LangGraph, LangChain, pgvector, an MCP server, FastAPI and React. The whole thing runs on free tiers, and I wanted it that way: no card on any account, so nothing can ever bill.
 
+## Demo
+
+Recorded on the live deployment at phone size, sped up 6x: a cited answer with its source passage, then a drafted email approved by a person.
+
+![Live demo on a phone-sized screen](docs/img/demo.gif)
+
 ## Screenshots
 
 These come from the web UI in mock mode (`VITE_MOCK=1`), so the answer text and passages are canned, not model output.
@@ -57,17 +63,17 @@ An answer that fails the grade gets one query rewrite and retry before it is ref
 
 | Metric | Target | baseline-no-grader | grader-on | final |
 |---|---|---|---|---|
-| Correctness (SM1) | ≥ 0.80 | 23/25 = 0.92 | 23/25 = 0.92 | pending |
-| Groundedness (SM2) | ≥ 0.90 | 24/25 = 0.96 | 24/24 = 1.00 | pending |
-| Answer coverage (SM2b) | ≥ 0.85 | 25/25 = 1.00 | 24/25 = 0.96 | pending |
-| Refusal recall (SM3) | ≥ 0.95 | 6/9 = 0.67 (missed) | 6/9 = 0.67 (missed) | pending |
-| False refusals (SM3b) | ≤ 0.10 | 0/34 = 0.00 | 1/34 = 0.03 | pending |
-| Citation precision (SM4, per item) | ≥ 0.85 | 0.89 | 0.93 | pending |
-| Route correct | | 33/34 | 34/34 | pending |
-| Language correct | | 29/29 | 29/29 | pending |
-| Drafts grounded / right language | | 4/4, 4/4 | 4/4, 4/4 | pending |
+| Correctness (SM1) | ≥ 0.80 | 23/25 = 0.92 | 23/25 = 0.92 | 23/25 = 0.92 |
+| Groundedness (SM2) | ≥ 0.90 | 24/25 = 0.96 | 24/24 = 1.00 | 23/24 = 0.96 |
+| Answer coverage (SM2b) | ≥ 0.85 | 25/25 = 1.00 | 24/25 = 0.96 | 24/25 = 0.96 |
+| Refusal recall (SM3) | ≥ 0.95 | 6/9 = 0.67 (missed) | 6/9 = 0.67 (missed) | 9/9 = 1.00 |
+| False refusals (SM3b) | ≤ 0.10 | 0/34 = 0.00 | 1/34 = 0.03 | 1/34 = 0.03 |
+| Citation precision (SM4, per item) | ≥ 0.85 | 0.89 | 0.93 | 0.87 |
+| Route correct | | 33/34 | 34/34 | 32/34 |
+| Language correct | | 29/29 | 29/29 | 28/28 |
+| Drafts grounded / right language | | 4/4, 4/4 | 4/4, 4/4 | 3/3, 3/3 |
 
-The grader earned its keep, though not by much: groundedness went from 0.96 to 1.00 and citation precision from 0.89 to 0.93, and it cost one false refusal. The baseline had one errored item, most likely a transient provider error. The baseline run took 11 min 04 s and grader-on took 13 min 18 s, both within the free limits.
+The grader earned its keep, though not by much: groundedness went from 0.96 to 1.00 and citation precision from 0.89 to 0.93, and it cost one false refusal. The baseline had one errored item, most likely a transient provider error. The baseline run took 11 min 04 s and grader-on took 13 min 18 s, both within the free limits. The `final` run, after the refusal fix, is the line to quote: it took 18 min 27 s.
 
 ## Free tiers used
 
@@ -151,7 +157,7 @@ No test makes a real model call. Live calls happen only under `pytest -m live` a
 - **Masking is best effort.** It matches shapes (11-digit TCKN, TR IBAN, grouped card numbers, phone numbers, emails), not checksums, and some shapes found by probing are still missed. Known gaps: a TCKN written in an unusual grouping such as `1234 567 89 01`, and a phone number running straight into a card number. Don't type real customer data into it.
 - **Free tiers set the pace.** The Flash Lite models allow 15 requests a minute and 500 a day each. A busy demo slows down and then returns 429s. The hosted API sleeps when idle, so the first request can take up to a minute. The demo and an eval run must not run at the same time, because each process keeps its own in-memory limiter.
 - **Free-tier providers may use inputs to improve their models.** Only public documents and masked user text are sent to them.
-- **Refusal recall missed its target (0.67 against 0.95).** All three misses were near-miss questions (crypto rules, a GDPR fine, a Garanti mortgage rate). The bot did decline each one, but in free text the evaluator could not recognise as a refusal. The fix, which the `final` run will measure: the answer prompt returns a `NOT_FOUND` token that maps to a fixed refusal, the router sends only exchange-rate questions to the tool route, and a tool turn with no tool call becomes an out-of-scope refusal.
+- **Refusal recall needed a fix.** The first two runs scored 0.67 against a 0.95 target. All three misses were near-miss questions (crypto rules, a GDPR fine, a Garanti mortgage rate) that the bot declined in free text, which the evaluator couldn't count as a refusal. After the fix (a `NOT_FOUND` token that maps to a fixed refusal, a stricter tool route, and a refusal when the tool agent calls no tool) the `final` run scored 9/9. Two `final` items errored on Gemini 503 "high demand" responses, which also pulled route accuracy down to 32/34.
 - **Retrieval misses on comparisons.** One question comparing the Garanti and TEB overdraft forms found only the Garanti form.
 - **Small corpus.** Seven documents. Users cannot upload their own.
 
