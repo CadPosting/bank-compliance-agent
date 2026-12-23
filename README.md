@@ -69,12 +69,6 @@ An answer that fails the grade gets one query rewrite and retry before it is ref
 
 The grader earned its keep, though not by much: groundedness went from 0.96 to 1.00 and citation precision from 0.89 to 0.93, and it cost one false refusal. The baseline had one errored item, most likely a transient provider error. The baseline run took 11 min 04 s and grader-on took 13 min 18 s, both within the free limits.
 
-LangSmith experiments:
-
-- [baseline-no-grader](https://eu.smith.langchain.com/o/410d5094-511f-4864-91d7-2c8866dc6afa/datasets/d588899e-37a3-4512-98ba-757614a62b0b/compare?selectedSessions=c261a974-c87b-4bd5-a454-a5fadd9a3fb6)
-- [grader-on](https://eu.smith.langchain.com/o/410d5094-511f-4864-91d7-2c8866dc6afa/datasets/d588899e-37a3-4512-98ba-757614a62b0b/compare?selectedSessions=270e48b1-e5bd-4dde-aab4-63b5ecd1227c)
-- final: pending
-
 ## Free tiers used
 
 Nothing here costs money. There is no card on any of these accounts, so a limit can stop the demo but can't bill it.
@@ -179,4 +173,4 @@ Exchange rates come from the [TCMB](https://www.tcmb.gov.tr/kurlar/today.xml) da
 
 ## License
 
-License: TBD by owner.
+MIT. See [LICENSE](LICENSE).
