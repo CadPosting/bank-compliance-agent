@@ -260,6 +260,16 @@ async def test_memory_counter_keys_on_the_quota_day() -> None:
     assert counter._counts == {("m", _quota_day()): 1}
 
 
+async def test_memory_try_reserve_refuses_a_reservation_over_the_cap() -> None:
+    # Codex finding: a refused reservation must leave the count untouched,
+    # so a smaller request that still fits is not blocked.
+    counter = MemoryDailyCounter()
+    counter._counts[("m", _quota_day())] = 950
+    assert await counter.try_reserve("m", 100, 1000) is None
+    assert counter._counts[("m", _quota_day())] == 950
+    assert await counter.try_reserve("m", 50, 1000) == 1000
+
+
 def test_request_id_validation_drops_non_uuids() -> None:
     good = str(uuid.uuid4())
     assert _validated_request_id(None) is None
@@ -371,6 +381,26 @@ async def test_aembed_cap_applies_per_batch(
     with pytest.raises(QuotaExhausted):
         await llm.aembed_documents(texts)
     assert fake_embed.models.calls == 2
+
+
+async def test_rejected_batch_leaves_the_counter_untouched(
+    full_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex finding: at 950/1000 used, a 100-text batch must be refused
+    # without moving the counter (it used to go to 1050 and block smaller
+    # requests); a 50-text batch still fits afterwards.
+    monkeypatch.setenv("DAILY_CAP_EMBED", "1000")
+    settings = get_settings()
+    counter = MemoryDailyCounter()
+    counter._counts[(settings.embed_model, _quota_day())] = 950
+    fake_embed = FakeEmbeddings()
+    llm = Llm(settings, daily_counter=counter, model_factory=lambda role: fake_embed)
+    with pytest.raises(QuotaExhausted):
+        await llm.aembed_documents([f"metin {i}" for i in range(EMBED_BATCH_SIZE)])
+    assert sum(counter._counts.values()) == 950, "the refused batch moved the counter"
+    assert fake_embed.models.calls == 0, "the refused batch reached the provider"
+    assert len(await llm.aembed_documents([f"metin {i}" for i in range(50)])) == 50
+    assert sum(counter._counts.values()) == 1000
 
 
 async def test_limiter_reserves_the_estimate_up_front() -> None:

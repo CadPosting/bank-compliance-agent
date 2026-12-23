@@ -195,9 +195,18 @@ class InMemoryRateLimiter:
 
 
 class DailyCounter(Protocol):
-    """One row per model per quota day (Pacific time); ``increment`` returns the new count."""
+    """One row per model per quota day (Pacific time).
+
+    ``increment`` returns the new count after adding *n*. ``try_reserve``
+    adds *n* only while the result stays at or below *cap* and returns the
+    new count; otherwise it changes nothing and returns ``None`` (Codex
+    finding: a rejected batch must not push the counter past the cap and
+    block smaller requests that would still fit).
+    """
 
     async def increment(self, model: str, n: int = 1) -> int: ...
+
+    async def try_reserve(self, model: str, n: int, cap: int) -> int | None: ...
 
 
 class MemoryDailyCounter:
@@ -216,6 +225,14 @@ class MemoryDailyCounter:
         self._counts[key] = count
         return count
 
+    async def try_reserve(self, model: str, n: int, cap: int) -> int | None:
+        key = (model, _quota_day())
+        count = self._counts.get(key, 0)
+        if count + n > cap:
+            return None
+        self._counts[key] = count + n
+        return count + n
+
 
 class PgDailyCounter:
     """Daily counter in Postgres: one row per model per quota day (Pacific time).
@@ -233,6 +250,19 @@ class PgDailyCounter:
         "INSERT INTO quota_daily (model, day, requests) VALUES (%s, %s, %s) "
         "ON CONFLICT (model, day) "
         "DO UPDATE SET requests = quota_daily.requests + EXCLUDED.requests "
+        "RETURNING requests"
+    )
+
+    # Atomic check-then-add (Codex finding): the insert path only fires when
+    # *n* alone fits under the cap; the conflict path re-checks the summed
+    # count under the row lock. No row returned means the reservation did not
+    # fit and nothing changed.
+    _TRY_SQL = (
+        "INSERT INTO quota_daily (model, day, requests) "
+        "SELECT %s, %s, %s WHERE %s <= %s "
+        "ON CONFLICT (model, day) "
+        "DO UPDATE SET requests = quota_daily.requests + EXCLUDED.requests "
+        "WHERE quota_daily.requests + EXCLUDED.requests <= %s "
         "RETURNING requests"
     )
 
@@ -272,6 +302,20 @@ class PgDailyCounter:
             row = await cursor.fetchone()
         if row is None:  # pragma: no cover - upsert always returns a row
             raise RuntimeError("quota_daily upsert returned no row")
+        return int(row[0])
+
+    async def try_reserve(self, model: str, n: int, cap: int) -> int | None:
+        if self._pool.closed:
+            await self._pool.open(wait=True, timeout=5.0)
+        await self._ensure_table()
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                self._TRY_SQL,
+                (model, _quota_day(), n, n, cap, cap),
+            )
+            row = await cursor.fetchone()
+        if row is None:  # the reservation did not fit: nothing changed
+            return None
         return int(row[0])
 
 
@@ -441,13 +485,13 @@ class Llm:
 
         ``units`` is how many provider requests the call counts as: Gemini
         counts every text in an embedding batch as one request toward the
-        1,000/day embed limit (429 on the Neon ingest, 2026-12-23).
+        1,000/day embed limit (429 on the Neon ingest, 2026-12-23). The
+        reservation is all-or-nothing (Codex finding): a batch that does not
+        fit leaves the counter untouched, so a smaller request still fits.
         """
-        count = await self._counter.increment(model_id, units)
-        if count > self._cap(model_id):
-            raise QuotaExhausted(
-                f"{model_id}: daily cap {self._cap(model_id)} used up ({count} requests)"
-            )
+        cap = self._cap(model_id)
+        if await self._counter.try_reserve(model_id, units, cap) is None:
+            raise QuotaExhausted(f"{model_id}: daily cap {cap} used up")
 
     def _record_usage(self, model_id: str, result: Any) -> None:
         """Feed a finished chat call's reported usage into its token bucket."""

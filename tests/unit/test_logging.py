@@ -187,3 +187,16 @@ def test_setup_logging_sends_json_lines_to_stdout(capsys: pytest.CaptureFixture[
     assert payload["request_id"] == request_id
     assert payload["level"] == "INFO"
     assert "ts" in payload
+
+
+def test_psycopg_pool_logger_cannot_print_connection_strings(capsys) -> None:  # type: ignore[no-untyped-def]
+    import logging
+
+    from app.logging import setup_logging
+
+    setup_logging()
+    logging.getLogger("psycopg.pool").warning(
+        "error connecting in 'pool-1': postgresql://user:SECRET-PW@host/db"
+    )
+    out = capsys.readouterr()
+    assert "SECRET-PW" not in out.out + out.err

@@ -215,6 +215,20 @@ def setup_logging(level: int = logging.INFO) -> None:
     handler.setFormatter(JsonFormatter())
     logger.addHandler(handler)
     logger.propagate = False
+    # Third-party loggers that can echo a connection string (and so the DB
+    # password) in their messages: psycopg_pool logs "error connecting in
+    # 'pool-1': <conninfo error>". Render showed the full Neon URL that way
+    # (2026-12-23). Our code logs the error class instead.
+    for noisy in (
+        "psycopg",
+        "psycopg.pool",
+        "psycopg_pool",
+        "sqlalchemy.engine",
+        "sqlalchemy.pool",
+    ):
+        third_party = logging.getLogger(noisy)
+        third_party.setLevel(logging.CRITICAL)
+        third_party.propagate = False
 
 
 def get_logger(name: str = "") -> logging.Logger:
