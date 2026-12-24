@@ -22,6 +22,7 @@ hard-coded here beyond the free-tier token caps.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import time
 import uuid
@@ -277,10 +278,48 @@ class PgDailyCounter:
         "PRIMARY KEY (model, day))"
     )
 
-    def __init__(self, pool: Any) -> None:
+    def __init__(self, pool: Any, pool_factory: Any = None) -> None:
         self._pool = pool
+        # Builds a fresh pool: a psycopg pool whose open() failed (Neon cold
+        # start > timeout) is closed for good, so it must be replaced, not
+        # reopened (final-merged-v2 eval: 43/43 errors, 2026-12-24).
+        self._pool_factory = pool_factory
         self._ready = False
         self._init_lock = asyncio.Lock()
+        self._open_lock = asyncio.Lock()
+        self._usable = False
+
+    async def _ensure_open(self) -> None:
+        """Open the pool once, under one lock; replace it if opening failed.
+
+        ``_usable`` (not ``pool.closed``) is the readiness flag: psycopg flips
+        ``closed`` to False before ``open(wait=True)`` finishes, so concurrent
+        callers wait on the lock until the open has really succeeded.
+        """
+        if self._usable:
+            return
+        async with self._open_lock:
+            if self._usable:
+                return
+            if getattr(self._pool, "_opened", False) and self._pool_factory is not None:
+                self._pool = self._pool_factory()  # a used pool can't reopen
+            try:
+                await self._pool.open(wait=True, timeout=30.0)
+            except BaseException:
+                failed = self._pool
+                with contextlib.suppress(Exception):
+                    await failed.close()
+                if self._pool_factory is not None:
+                    self._pool = self._pool_factory()  # next call starts clean
+                raise
+            self._usable = True
+
+    async def close(self) -> None:
+        """Close the current pool (including a replacement)."""
+        async with self._open_lock:
+            self._usable = False
+            with contextlib.suppress(Exception):
+                await self._pool.close()
 
     async def _ensure_table(self) -> None:
         """Create the table once, committed, before any increment uses it."""
@@ -297,8 +336,7 @@ class PgDailyCounter:
             self._ready = True
 
     async def increment(self, model: str, n: int = 1) -> int:
-        if self._pool.closed:
-            await self._pool.open(wait=True, timeout=5.0)
+        await self._ensure_open()
         await self._ensure_table()
         async with self._pool.connection() as conn:
             cursor = await conn.execute(self._SQL, (model, _quota_day(), n))
@@ -308,8 +346,7 @@ class PgDailyCounter:
         return int(row[0])
 
     async def try_reserve(self, model: str, n: int, cap: int) -> int | None:
-        if self._pool.closed:
-            await self._pool.open(wait=True, timeout=5.0)
+        await self._ensure_open()
         await self._ensure_table()
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
@@ -457,7 +494,9 @@ class Llm:
         # Production default: the cap lives in Postgres and survives a
         # restart. Tests inject MemoryDailyCounter explicitly.
         self._counter: DailyCounter = (
-            daily_counter if daily_counter is not None else PgDailyCounter(_default_pool(settings))
+            daily_counter
+            if daily_counter is not None
+            else PgDailyCounter(_default_pool(settings), lambda: _default_pool(settings))
         )
         self._factory = model_factory
         self._backoff_base = backoff_base

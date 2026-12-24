@@ -122,4 +122,4 @@ def _no_real_daily_counter(request: pytest.FixtureRequest, monkeypatch: pytest.M
     import app.llm
 
     monkeypatch.setattr(app.llm, "_default_pool", lambda settings: None)
-    monkeypatch.setattr(app.llm, "PgDailyCounter", lambda pool: app.llm.MemoryDailyCounter())
+    monkeypatch.setattr(app.llm, "PgDailyCounter", lambda *a, **k: app.llm.MemoryDailyCounter())

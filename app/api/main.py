@@ -800,14 +800,19 @@ def _build_default_daily_budget(settings: Settings) -> tuple[DailyCounter, Any]:
     """Build the default Postgres-backed daily counter with a lazy pool."""
     from psycopg_pool import AsyncConnectionPool
 
-    pool = AsyncConnectionPool(
-        settings.database_url_psycopg,
-        min_size=1,
-        max_size=2,
-        open=False,
-        timeout=30.0,
-    )
-    return _llm_module.PgDailyCounter(pool), pool
+    def make_pool() -> Any:
+        return AsyncConnectionPool(
+            settings.database_url_psycopg,
+            min_size=1,
+            max_size=2,
+            open=False,
+            timeout=30.0,
+        )
+
+    # The factory lets the counter replace a pool whose open failed (a Neon
+    # cold start); shutdown closes whatever pool the counter holds then.
+    counter = _llm_module.PgDailyCounter(make_pool(), make_pool)
+    return counter, counter
 
 
 def _configure_app_state(
@@ -870,7 +875,7 @@ async def _close_owned_resources(instance: FastAPI) -> None:
             )
 
     pool = getattr(instance.state, "daily_budget_pool", None)
-    if pool is not None and not getattr(pool, "closed", True):
+    if pool is not None:
         try:
             await pool.close()
         except Exception as exc:  # noqa: BLE001 - cleanup must continue

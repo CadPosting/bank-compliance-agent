@@ -562,3 +562,66 @@ def test_provider_503_is_retryable() -> None:
 
     assert _is_retryable(ServerError("x"))
     assert not _is_retryable(ValueError("400 bad request"))
+
+
+@pytest.mark.real_counter
+async def test_pg_counter_replaces_a_pool_whose_open_failed() -> None:
+    # A Neon cold start beat the open timeout; the failed pool is closed for
+    # good, so the counter must build a fresh one and keep working.
+    from app.llm import PgDailyCounter
+
+    class Cursor:
+        async def fetchone(self) -> tuple[int]:
+            return (1,)
+
+    class Conn:
+        async def execute(self, *a: Any, **k: Any) -> Cursor:
+            return Cursor()
+
+        async def commit(self) -> None:
+            return None
+
+    class Pool:
+        def __init__(self, fail: bool) -> None:
+            self.closed = True
+            self._opened = False
+            self.fail = fail
+
+        async def open(self, wait: bool = True, timeout: float = 0) -> None:
+            # psycopg flips closed=False before the wait finishes.
+            self._opened = True
+            self.closed = False
+            await asyncio.sleep(0.01)
+            if self.fail:
+                self.closed = True
+                raise TimeoutError("cold start")
+
+        async def close(self) -> None:
+            self.closed = True
+
+        def connection(self) -> Any:
+            from contextlib import asynccontextmanager
+
+            @asynccontextmanager
+            async def cm() -> Any:
+                yield Conn()
+
+            return cm()
+
+    made: list[Pool] = []
+
+    def factory() -> Pool:
+        made.append(Pool(fail=False))
+        return made[-1]
+
+    counter = PgDailyCounter(Pool(fail=True), factory)
+    # Two overlapping first calls: both see the failure, neither uses a
+    # half-open pool.
+    results = await asyncio.gather(
+        counter.increment("m"), counter.increment("m"), return_exceptions=True
+    )
+    assert any(isinstance(r, TimeoutError) for r in results)
+    assert await counter.increment("m") == 1  # fresh pool, works
+    assert not made[-1].closed
+    await counter.close()
+    assert made[-1].closed
