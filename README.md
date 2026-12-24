@@ -75,6 +75,8 @@ An answer that fails the grade gets one query rewrite and retry before it is ref
 
 The grader earned its keep, though not by much: groundedness went from 0.96 to 1.00 and citation precision from 0.89 to 0.93, and it cost one false refusal. The baseline had one errored item, most likely a transient provider error. The baseline run took 11 min 04 s and grader-on took 13 min 18 s, both within the free limits. The `final` run, after the refusal fix, is the line to quote: it took 18 min 27 s.
 
+**Latency change after `final`.** Guard and router were merged into one model call (3 sequential calls per answer instead of 4). On the deployed server the median RAG answer went from 8.4 s to **6.59 s** (target ≤ 8 s; 9 of 10 answered, one hit the free-tier busy limit). Two re-runs of the eval on this version (`final-merged-v4`, `final-merged-v5`) each lost 5 of 43 items to Gemini free-tier "busy" errors that day. On the items that ran they agree with `final`: refusal recall 8/8 and 9/9, drafts 4/4 and 3/3, correctness 19/21 in v4. Because errored items score as misses, the `final` column above stays the quality reference.
+
 ## Free tiers used
 
 Nothing here costs money. There is no card on any of these accounts, so a limit can stop the demo but can't bill it.
