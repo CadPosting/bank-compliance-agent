@@ -42,7 +42,9 @@ from app.logging import get_logger
 
 #: Hard wall-clock timeout for one provider call; ``asyncio.wait_for``
 #: cancels the request itself (M2 requirement in docs/LOG.md).
-CALL_TIMEOUT_SECONDS = 60.0
+CALL_TIMEOUT_SECONDS = (
+    25.0  # was 60: a hung free-tier call left the UI on 'Working on it' ~2.5 min (2026-12-24)
+)
 #: At most 2 attempts on a 429 or a timeout (one initial call plus one
 #: retry); each attempt passes through the limiters again.
 MAX_RETRIES = 1
@@ -723,7 +725,14 @@ class Llm:
                     _logger.error("model busy after retries", extra={**base, "event": "model_busy"})
                     raise ModelBusy(f"{model_id}: busy after {attempt} attempts") from exc
                 _logger.warning("model call retrying", extra={**base, "event": "model_retry"})
-                await asyncio.sleep(self._backoff_base * (2 ** (attempt - 1)))
+                # A real rate limit (429) needs the long wait to roll the window;
+                # a timeout or a 503 "high demand" is worth a quick retry.
+                is_rate_limit = getattr(exc, "code", None) == 429 or type(exc).__name__ in (
+                    "ResourceExhausted",
+                    "RateLimitError",
+                )
+                wait = self._backoff_base if is_rate_limit else min(self._backoff_base, 10.0)
+                await asyncio.sleep(wait * (2 ** (attempt - 1)))
                 continue
             else:
                 elapsed_ms = (time.monotonic() - started) * 1000
